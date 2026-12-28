@@ -9,6 +9,7 @@ def performance(curve,events):
     deals=[]
     fees=0
     dates=[str(x[1]) for x in curve]
+    ordinal={d:i for i,d in enumerate(dates)}
     for i,e in enumerate(events):
         k=e['code']
         if e['kind']=='权益':
@@ -27,7 +28,7 @@ def performance(curve,events):
             trade=pos.pop(k)
             pnl=v-e['fee']+trade['credit']-trade['cost']
             trade.update(sell=i,pnl=round(pnl,2),ret=round(100*pnl/trade['cost'],4),
-                         days=dates.index(e['day'])-dates.index(trade['day'])+1,exit=e['cause'])
+                         days=ordinal[e['day']]-ordinal[trade['day']]+1,exit=e['cause'])
             deals.append(trade)
     wins=[t['pnl'] for t in deals if t['pnl']>0]
     losses=[-t['pnl'] for t in deals if t['pnl']<0]

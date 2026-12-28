@@ -107,9 +107,16 @@ def reason(pos, bar, avg, i, state, rules=RULE):
     return ""
 
 
+def audited_fill(o,h,l,u,b,buy,slip):
+    # 滑点向不利方向取整，不能成交在真实柱和价格限制之外。
+    ticks=round(o*(1+slip if buy else 1-slip)*100,8)
+    return min(h,u,ceil(ticks)/100) if buy else max(l,b,floor(ticks)/100)
+
+
 def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, actions=None, rules=RULE, slip=SLIP, config=None):
     cash = last = peak = highwater = CASH
     config=config or {}
+    audit=config.get("audit",False)
     commission=config.get("fee",FEE)
     held, order = {}, {}
     pause = 0
@@ -193,6 +200,12 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         del order[k]
                     continue
                 price = min(u,ceil(o*(1+slip)*100)/100) if buy else max(b,floor(o*(1-slip)*100)/100)
+                if audit:
+                    if not b<=o<=u or not l<=o<=h:
+                        record("受阻",k,"开盘超出有效价格区间")
+                        if buy:del order[k]
+                        continue
+                    price=audited_fill(o,h,l,u,b,buy,slip)
                 if buy:
                     if name=="S4" and len(held)>=3:
                         record("受阻", k, "已达三股上限")
@@ -240,9 +253,12 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         last_exit[k]=session
                 value = qty*price
                 fee = max(5,value*commission)+(0 if buy else value*TAX)
+                if audit:
+                    tax=.001 if str(d)<'2023-08-28' else .0005
+                    fee=round(max(5,value*commission),2)+(0 if buy else round(value*tax,2))
                 cash += (-value if buy else value)-fee
                 record("成交", k, price=price, qty=qty, fee=round(fee,2), cash=round(cash,2),
-                       budget=round(budget,2) if buy else None)
+                       budget=round(budget,2) if buy else None, **(dict(opening=o,low=l,high=h,volume=v) if audit else {}))
                 del order[k]
                 count+=1
                 fills.writerow([name,d,time,k,side,s,qty,price,round(fee,2),why])

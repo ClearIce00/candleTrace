@@ -37,7 +37,7 @@ async function run(){
       if(Array.isArray(records))result.accounts[key].post=new Map(records.map(r=>[r[2],r]))
     }
     if(result.replica||archive||lab||result.paper)strategy=Object.keys(result.accounts)[0]
-    $('scope').textContent=result.replica?'沪深真实复现 · 2026 Q3 · 申万行业代理 · '+result.replica:archive?result.sw?result.variant+' · 申万一级历史区间，2026-09-30 后沿用末期成分':result.recent?result.variant+' · 近期沪深京覆盖试算 2025.12.26 — 2026.12.25':result.variant+' · 沪深冻结行业代理，名称按当前代码表':result.paper?(result.paper==='模拟回放'?'历史模拟回放 · 2026.10.16 — 10.30':'盘中模拟 · 五分钟快照合成')+'　/　'+result.variant+'　·　模拟资金，不下单':lab?'独立实验　/　'+strategy+'　'+result.variant+'　·　沪深京覆盖试算　·　2025.12.26 — 2026.12.25':trial?'公开数据覆盖试算　/　2025.12.26 — 2026.12.25　·　涨停原因标签仅覆盖部分股票，缺失柱不成交　·　详见全市场页':result.annual?'研究样本　/　2025.12.26 — 2026.12.25　·　期初沪深300 内 C39 行业 46 股　·　行业等权代理题材，非全市场原版　·　模拟撮合':'仅供验证　/　'+(result.custom?'本地导入':'合成演示行情')
+    $('scope').textContent=result.audit?(result.audit.startsWith('extend')?'年初重置至 12-25 · ':result.audit.startsWith('latest')?'连续至 12-25 · ':result.audit.startsWith('carry')?'跨年连续至 ':'年初重置 ')+result.audit.slice(-4)+' · '+result.replica:result.replica?'沪深真实复现 · 2026 Q3 · 申万行业代理 · '+result.replica:archive?result.sw?result.variant+' · 申万一级历史区间，2026-09-30 后沿用末期成分':result.recent?result.variant+' · 近期沪深京覆盖试算 2025.12.26 — 2026.12.25':result.variant+' · 沪深冻结行业代理，名称按当前代码表':result.paper?(result.paper==='模拟回放'?'历史模拟回放 · 2026.10.16 — 10.30':'盘中模拟 · 五分钟快照合成')+'　/　'+result.variant+'　·　模拟资金，不下单':lab?'独立实验　/　'+strategy+'　'+result.variant+'　·　沪深京覆盖试算　·　2025.12.26 — 2026.12.25':trial?'公开数据覆盖试算　/　2025.12.26 — 2026.12.25　·　涨停原因标签仅覆盖部分股票，缺失柱不成交　·　详见全市场页':result.annual?'研究样本　/　2025.12.26 — 2026.12.25　·　期初沪深300 内 C39 行业 46 股　·　行业等权代理题材，非全市场原版　·　模拟撮合':'仅供验证　/　'+(result.custom?'本地导入':'合成演示行情')
     $('run').textContent=result.annual?'↻　载入结果':'↻　重新回测'
     if(!data||data.origin!==result.origin)period=result.paper?5:result.annual?240:5
     baseData=null
@@ -97,14 +97,14 @@ let serial=0
 async function stock(k,id,day){
   const request=++serial
   if(playing)exitReplay()
-  if(k&&data.prices[k]?.last){
+  if(k&&(data.prices[k]?.last||data.prices[k]?.lazy)){
     bars=[];events=[];chosen=undefined
     $('detail').textContent='载入操作节点…'
     $('records').textContent=''
     $('quote').textContent=k
     chart.textContent='载入 '+k+' 的五分钟行情…'
     try{
-      const quote=await (await fetch((data.replica?'/replica/':data.origin.startsWith('archive/')&&!data.recent?'/'+data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.paper?data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.trial?'/trial/':'/')+k)).json()
+      const quote=await (await fetch((data.audit?'/audit/'+data.audit+'/':data.replica?'/replica/':data.origin.startsWith('archive/')&&!data.recent?'/'+data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.paper?data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.trial?'/trial/':'/')+k)).json()
       if(request!==serial)return
       if(quote.error)throw Error(quote.error)
       data.prices[k]=quote
@@ -116,6 +116,7 @@ async function stock(k,id,day){
   $('count').textContent=acc.codes.length+' 只'
   buttons('stocks',acc.codes.map(s=>{
     const trades=acc.fillsByCode.get(s)||0
+    if(data.prices[s].lazy)return [s,'<b>'+s+'</b><small>'+trades+' 笔成交 · 点击加载</small>']
     const last=data.prices[s].last||Object.values(data.prices[s]).at(-1).at(-1)
     const change=100*(last[3]/last[6]-1)
     return [s,'<div class="pair"><b>'+s+'</b><span class="'+tone(change)+'">'+pct(change)+'</span></div><small>'+esc(data.names?.[s]||'末日涨跌')+'　·　'+(trades?trades+' 笔成交':'未成交')+'</small>']
@@ -194,7 +195,7 @@ function detail(e){
     '<div class="pair"><button data-id="'+deal.buy+'">首笔 '+deal.day+'</button><button data-id="'+deal.sell+'">退出 '+acc.events[deal.sell].day+'</button></div>':'')+
     (!playing&&deal&&acc.post?.has(e.reduced?e.id:deal.sell)?exitDetail(acc.post.get(e.reduced?e.id:deal.sell)):'')+
     '<h4>执行过程</h4>'+chain.map(t=>'<div><button data-id="'+t.id+'">'+stamp(t).slice(5)+'　'+(t.detail||label(t))+'</button></div>').join('')+
-    (e.price?'<div class="note">执行柱 '+start(e.index)+'–'+clock(data.times[e.index])+'　开盘 '+num(e.at)+'<br>滑点 '+num((baseData&&strategy!==data.experiment?baseData:data).slip*100,3)+'% 后按分取整，受涨跌停价限制。'+(e.budget?' 预算 '+num(e.budget)+' 元。':'')+'</div>':'')
+    (e.price?'<div class="note">执行柱 '+start(e.index)+'–'+clock(data.times[e.index])+'　开盘 '+num(e.at)+'<br>滑点 '+num((baseData&&strategy!==data.experiment?baseData:data).slip*100,3)+'% 后按分取整，受涨跌停价限制。'+(e.volume?'本柱范围 '+num(e.low)+'–'+num(e.high)+'，参与率 '+num(e.qty/e.volume*100)+'%。':'')+(e.budget?' 预算 '+num(e.budget)+' 元。':'')+'</div>':'')
 }
 function records(key){
   tab=key

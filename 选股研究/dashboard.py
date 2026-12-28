@@ -242,6 +242,11 @@ class Handler(BaseHTTPRequestHandler):
                 from center import status
                 data=json.dumps(status(),ensure_ascii=False).encode()
                 mime="application/json"
+            elif re.fullmatch(r"/audit/((carry|reset)202[2-6]|(latest|extend)2026)/([0-9]{6}|(S[1-8]|G)-[a-z]+)",path):
+                from audit_view import chart,payload
+                _,_,key,ident=path.split('/')
+                data=chart(key,ident) if ident.isdigit() else payload(key,ident)
+                mime="application/json"
             elif re.fullmatch(r"/replica/([0-9]{6}|(S[1-8]|G)-[a-z]+)",path):
                 from center import ROOT as store,result
                 data=(store/result()['folder']/(path.split('/')[-1]+'.json.gz')).read_bytes()

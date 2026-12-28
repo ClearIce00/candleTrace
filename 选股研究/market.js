@@ -110,7 +110,11 @@ async function centerView(box){
     '<p>自选缓存 '+report.watch+' 只　·　沪深京整包 '+(report.pack?'已下载':'未下载')+'　·　收盘分区 '+report.days+' 日　·　最新 '+report.latest+'</p>'+
     '<p>首次全市场更新约 532 MiB。季度复现会安装研究依赖并下载约 1.42 GiB，建议预留 5 GB 空间。固定快照独立于日常收盘更新。</p>'+
     '<p id="jobStatus">'+(report.busy?'运行中　':report.failed?'上次任务失败，重试可续传　':'最近进度　')+esc(report.progress||'暂无任务')+'</p></section>'+
-    '<section><h3>多年真实回测 <span class="space"></span><input aria-label="起日" id="startDay" type="date" min="2022-01-01" max="2026-12-18" value="2022-01-01"> 至 <input aria-label="末日" id="endDay" type="date" min="2022-01-01" max="2026-12-18" value="2026-12-18">'+btn('years','区间回测')+'</h3>'+
+    '<section><h3>撮合审计与跨年复盘 <span class="space"></span>'+btn('audit','运行完整审计')+'</h3>'+
+    '<p>独立年度重置资金，连续账户从 2022 年累计至所选年末。同口径截至 12 月 18 日，续算至 12 月 25 日。缺回封字段时采用五分钟封稳代理，无法核实柱内开板。点击账户查看成交与 K 线。</p>'+
+    (report.audit||[]).map(({key,rows,boards:b,end})=>'<details><summary>'+end+(!key.startsWith('reset')&&!key.startsWith('extend')?' · 连续累计':' · 独立年度')+' · '+rows.length+' 组'+(b.inferred==null?'':' · 当年封稳代理 '+b.inferred+' 条')+'</summary>'+
+      grid('账户 实验条件 成交 收益 最大回撤 持股 旧版同期间 收益差/百分点',rows.map(([k,t,n,c,r,d,h,old])=>['<button class="accent" data-audit="'+key+'/'+esc(k)+'">'+esc(k)+' ↗</button>',esc(t),c,pct(r),num(d)+'%',h,old==null?'—':pct(old),old==null?'—':num(r-old)]))+'</details>').join('')+'</section>'+
+    '<section><h3>旧版区间复现 <span class="space"></span><input aria-label="起日" id="startDay" type="date" min="2022-01-01" max="2026-12-18" value="2022-01-01"> 至 <input aria-label="末日" id="endDay" type="date" min="2022-01-01" max="2026-12-18" value="2026-12-18">'+btn('years','区间回测')+'</h3>'+
     '<p>首次运行按需下载各年五分钟分区，请预留 15 GB。跨年独立重置资金和持仓。题材为历史涨停原因，首发时点未核实，覆盖含预热。行业截至 2026-09-30。</p>'+
     rangeTables(report.years)+'</section>'+
     '<section><h3>真实数据分区 <small>文件大小仅表示下载进度，运行时另验 SHA-256</small></h3>'+
@@ -127,6 +131,12 @@ async function centerView(box){
     const r=await fetch('/tasks/'+b.dataset.task+(b.dataset.task==='years'?'/'+a+'/'+c:''),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
     if(!r.ok){$('jobStatus').textContent='启动失败，请检查是否有其他任务正在执行';return}
     if(page==='数据中心')centerView(box)
+  }
+  for(const b of box.querySelectorAll('[data-audit]'))b.onclick=()=>{
+    const value='audit/'+b.dataset.audit
+    if(!Array.from($('dataset').options).some(o=>o.value===value))$('dataset').add(new Option('撮合审计 · '+b.dataset.audit,value))
+    $('dataset').value=value
+    run()
   }
   for(const b of box.querySelectorAll('[data-replica]'))b.onclick=()=>{
     const value='replica/'+b.dataset.replica

@@ -23,6 +23,7 @@ def main():
     mode.add_argument('--market', action='store_true', help='只更新沪深京整包')
     mode.add_argument('--increment', action='store_true', help='更新沪深京收盘分区')
     mode.add_argument('--reproduce', action='store_true', help='自动准备真实五分钟数据并复现固定季度')
+    mode.add_argument('--audit',action='store_true',help='全期审计、独立年度和跨年连续账户')
     mode.add_argument('--years',action='store_true',help='按年度回测真实行情和滚动验证')
     mode.add_argument('--daily',action='store_true',help='同步自选和全市场收盘分区')
     parser.add_argument('--end',type=date.fromisoformat,help='区间截止日')
@@ -43,9 +44,12 @@ def main():
         from increments import update
         update()
         return 0
-    if args.reproduce or args.years:
+    if args.reproduce or args.years or args.audit:
         if not PYTHON.exists() or subprocess.call([PYTHON, '-c', 'import duckdb,numpy,pandas']):
             subprocess.run([sys.executable, ROOT/'start.py','--install'],check=True)
+        if args.audit:
+            if args.start or args.end:parser.error('审计使用完整五年，不能指定起止日')
+            return subprocess.call([PYTHON,'-u',APP/'audit_run.py','all']+(['--refresh'] if args.refresh else []),cwd=APP)
         if args.years:
             from windows_run import FIRST,LAST
             parameters=[str(args.start or FIRST),str(args.end or LAST)]

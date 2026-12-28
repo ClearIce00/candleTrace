@@ -1,0 +1,29 @@
+{
+  "revision": "ff6c1057d6d1fa8e00f7122e999cb3be7f8b5f97",
+  "files": {
+    "5min_clean/year=2026/part-0.parquet": [
+      905559778,
+      "3b96a7e9db232de06affa42c74a9bd6c3abc93cecaf4a21834a6947e2f2bd3b8"
+    ],
+    "daily.parquet": [
+      289734898,
+      "3d77546760d711d11c604c3416149738e7944dd4f31651b2c992b41096d4d998"
+    ],
+    "dividends.parquet": [
+      233809,
+      "0e0e4bdcab3eb6a6109dc5fa5bef8bc77fb4c4e93983e988f3eb729c8daed73a"
+    ],
+    "fundamentals.parquet": [
+      28701900,
+      "261a3b748c8389afa280300fb77cae6b336c96cace57a7fb5e32b0516c18ca64"
+    ],
+    "limit_up/2026/limit_up.parquet": [
+      1030501,
+      "0d83d4d093e1e1f1f3baea7ca2867d4eafdd5c95c9b8207e4764a1205b3c36c8"
+    ],
+    "valuation.parquet": [
+      317737053,
+      "8c2dccabc6858ee8bd76d4fb68075e66614b41e91e0c018b8cee08bdea012060"
+    ]
+  }
+}

@@ -25,13 +25,14 @@ class Market:
         return Session(self, self.days.index(d))
 
 
-def inputs(window=None):
+def inputs(window=None,audit=False):
     begin,end=window or ('2026-07-01','2026-09-30')
     year=int(begin[:4])
     announcements,sectors=snapshot.prepare([year] if window else None)
     print('核对沪深日线、分红、涨停和行业区间', flush=True)
     m = Market()
-    m.source = ROOT.as_posix().replace("'", "''")
+    source=snapshot.extension() if audit and begin>'2026-12-18' else ROOT
+    m.source = source.as_posix().replace("'", "''")
     db = duckdb.connect(config={'threads':2, 'memory_limit':'1GB'})
     first=str(date.fromisoformat(begin)-timedelta(days=100)) if window else '2026-04-01'
     dates = [str(r[0]) for r in db.sql(f"""select distinct date::date from '{m.source}/daily.parquet'
@@ -53,6 +54,16 @@ def inputs(window=None):
     boards = {(str(d),k):(turn,closed) for d,k,turn,closed in db.sql(
         f"select 日期::date,代码,换手率,是否回封 from {m.board_sql}").fetchall()}
 
+    confirmed_rows={}
+    proxies=set()
+    m.board_stats={}
+    if audit and begin<='2026-12-18':
+        from audit_run import recover,confirmed
+        proxies,m.board_stats=recover(db,m,year,boards)
+        confirmed_rows=confirmed(ROOT/'首板补录.csv',year,boards)
+        if confirmed_rows:
+            proxies.difference_update(confirmed_rows)
+            m.board_stats.update(confirmed=len(confirmed_rows),inferred=len(proxies))
     @lru_cache(maxsize=150)
     def group(d):
         d=min(d,"2026-09-30")
@@ -65,7 +76,9 @@ def inputs(window=None):
     def extra(d,k,x):
         if x['z'] and (d,k) in boards:
             turn,closed = boards[d,k]
-            x.update(v=turn, o=0 if closed is False else None)
+            x.update(v=turn, o=0 if closed is False else None, inferred=(d,k) in proxies)
+            if (d,k) in confirmed_rows:
+                x['v'],x['o']=confirmed_rows[d,k]
         if (d,k) in events:
             x['event']='东财预增下限达到30%'
 
@@ -139,6 +152,7 @@ def inputs(window=None):
     stats['badAmount'] = int(((m.raw[6:,:,:,4]>0)&(m.raw[6:,:,:,5]<=0)).sum())
     stats['incomplete'] = int(((q[6:,:,7]>0)&(seen[6:].sum(2)<48)).sum())
     if window:
+        if audit:stats['boards']=m.board_stats
         from observations import timeline
         weak,stats['topics']=timeline(dates,seals)
         for j,d in enumerate(dates[6:],6):
@@ -149,12 +163,13 @@ def inputs(window=None):
 
 def save(folder,key,data):
     with gzip.open(folder/(key+'.json.gz'),'wt',encoding='utf8',compresslevel=3) as f:
-        json.dump(data,f,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+        f.write(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(',',':')))
 
 
-def run(window=None):
-    m,idx,daily,cash,factors,peers,stats = inputs(window)
+def run(window=None,mode=None,prior=None):
+    m,idx,daily,cash,factors,peers,stats = inputs(window,bool(mode))
     folder = ROOT/('_'.join(window) if window else '结果-'+str(os.getpid()))
+    if mode:folder=ROOT/(mode+window[0][:4])
     folder.mkdir(exist_ok=True)
     if window:
         (folder/'汇总.json').unlink(missing_ok=True)
@@ -209,9 +224,23 @@ def run(window=None):
                 pool.append([s,len(pool)+1,'300757','订单单例 · 8月20日可用'])
             seq.append((d,pool,state))
         rules = RULE if v!='trail' else {k:(*a[:5],a[5]*.75,a[6]) for k,a in RULE.items()}
+        history={}
+        ledger={}
+        if mode:
+            cfg.update(audit=True,ledger=ledger)
+            if prior:
+                with gzip.open(ROOT/prior/(key+'.json.gz'),'rt',encoding='utf8') as file:
+                    old=json.load(file)
+                history=old['accounts'][s]
+                cfg.update(history=history,resume=old['ledger'])
+                if seq[0][0]!=old['next_day'][0]:raise ValueError('跨年日历断裂')
+                seq[0]=old['next_day']
+                del old
         result = evaluate(seq,m,cash,rules=rules,using=[s],config=cfg,compact=True)
         acc = result['accounts'][s]
-        for e in acc['events']:
+        if mode:
+            result.update(ledger=ledger,next_day=seq[-1])
+        for e in acc['events'][len(history.get('events',[])):]:
             if e['kind']=='信号':
                 e['checks'].insert(0,['复现版本',key+' · '+title])
         prices = {}

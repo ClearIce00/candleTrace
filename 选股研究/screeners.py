@@ -134,7 +134,7 @@ def select(history, breadth=None, audit=None):
         if level == 1:
             first_all.append(code)
         if first_board(level, x["v"], t, x["o"]):
-            pools["S1"].append(((t, x["o"]), code, f"首板 {t:06d} 换手{x['v']}% 开板{x['o']}次"))
+            pools["S1"].append(((t, x["o"]), code, f"首板 {t:06d} 换手{x['v']}% {'五分钟封稳代理，开板次数未知' if x.get('inferred') else '开板'+str(x['o'])+'次'}"))
         if n >= 6:
             x.update(r5=round(100*(c/days[-6]["c"]-1), 8), z5=sum(seq[-5:]),
                      a5=fmean(r["a"] for r in days[-5:]),

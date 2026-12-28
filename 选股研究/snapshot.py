@@ -24,8 +24,8 @@ def digest(path):
     return h.hexdigest()
 
 
-def get_file(name, size, sha, remote, span=None):
-    dest = ROOT/name
+def get_file(name, size, sha, remote, span=None,root=ROOT):
+    dest = root/name
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and dest.stat().st_size == size and digest(dest) == sha:
         return
@@ -126,6 +126,14 @@ def prepare(years=None):
                 continue
         get_file(name, size, sha, 'CryUshio/ashare-market-base/resolve/'+SPEC['revision']+'/base/'+name)
     return events, sectors
+
+
+def extension():
+    spec=json.loads((HERE/'extension.json').read_text('utf8'))
+    folder=ROOT/'新增'
+    for k,(size,sha) in spec['files'].items():
+        get_file(k,size,sha,'CryUshio/ashare-market-base/resolve/'+spec['revision']+'/base/'+k,root=folder)
+    return folder
 
 
 if __name__ == '__main__':

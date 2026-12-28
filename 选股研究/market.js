@@ -1,0 +1,76 @@
+// 逐日行情与策略账户分开加载，避免把样本成交画在全市场图上。
+let marketCode='920001',marketRequest=0
+async function marketView(box){
+  const token=++marketRequest
+  box.innerHTML='<p>读取全市场数据…</p>'
+  try{
+    const x=await (await fetch('/market')).json()
+    if(token!==marketRequest||page!=='全市场')return
+    if(x.error||!x.meta.codes)throw Error(x.error||'尚未建立行情索引')
+    const n=Object.keys(x.names).length
+    const base=data.origin==='annual'&&!baseData?data:await (await fetch('/annual')).json()
+    if(token!==marketRequest||page!=='全市场')return
+    const blocks=['开板次数、行业涨幅','逐日题材及涨幅','交易状态、分时','逐日题材及涨幅','情绪、题材及涨幅','逐日题材及涨幅','产业事件、分时','合同与提价、题材涨幅','各路线与题材涨幅']
+    if(x.trial.G&&!$('dataset').querySelector('[value=trial]'))$('dataset').add(new Option('沪深京 · 覆盖试算','trial'))
+    const rows=Object.entries(names).map(([s,title],i)=>{
+      const a=base.accounts?.[s],e=a?.events.find(e=>e.price)
+      const result=x.trial[s],v=result?.stats,c=result?.coverage
+      return [s+' '+title,a?pct(a.stats[2]):'—',a?num(a.stats[3])+'%':'—',a?.stats[1]??'—',e?'<button class="accent" data-old="'+s+'">查看节点 ↗</button>':'—',x.picks[s]??'—',v?'<button data-trial="'+s+'" class="accent">'+pct(v[2])+' ↗</button>':'待核验',v?num(v[3])+'%':'—',v?v[1]:'—',v&&a?num(v[2]-a.stats[2]):'—',c?(c.无成交柱||0)+' / '+(c.成交额不全||0)+' / '+(c.无题材涨幅||0):'—',c?(c.末周行业停用||0):'—',blocks[i]]
+    })
+    const cards=[['区间证券',num(n,0),'沪 '+x.meta.codes.sh+'　深 '+x.meta.codes.sz+'　京 '+x.meta.codes.bj],['日线记录',num(x.meta.rows,0),'含预热 · 证券宝已取 '+x.daily+'/267 天'],['涨停池',num(x.index.匹配记录,0),'覆盖 '+x.index.覆盖日+' 天 · 含预热'],['公告线索',num(x.notices,0),'预增达标另计 '+x.index.预增可用+' 条'],['财报批次',x.earnings+' / 10','含上年同期 · 按披露日过滤']]
+    box.innerHTML='<section><h3>沪深京行情与回测进度 <small>2025.12.26 — 2026.12.25　·　242 个交易日</small><span class="space"></span><button id="mRefresh">刷新覆盖率</button></h3><div class="mCards">'+cards.map(([a,b,c])=>'<div><small>'+a+'</small><strong>'+b+'</strong><small>'+c+'</small></div>').join('')+'</div><p>沪深五分钟年度文件 '+(x.minute.join('、')||'下载中')+'　·　北交所分钟文件 '+x.bj+' 份　·　题材成分仅有 2026-11-20 快照，未回填历史。涨停原因仅从披露当日起使用。</p></section>'+
+      '<section><h3>日线核查 <input id="mCode" aria-label="查找股票" list="mList" placeholder="代码或名称"><datalist id="mList"></datalist><button id="mSearch" class="accent">查看行情</button><span id="mName"></span><span class="space"></span><small>未复权 · 金色为涨停池记录 · 蓝色为公告</small></h3><div id="mQuote"></div><div id="mPlot"></div><div id="mNotes"></div></section>'+
+      '<section><h3>同期对照 <small>左侧为 46 股行业样本。点击试算收益复盘。数据不完整，差值包含样本和数据口径变化。</small></h3>'+grid('策略 样本收益 样本回撤 样本成交 样本复盘 试算候选 试算收益 试算回撤 成交 差值(百分点) 无柱/缺额/缺行业 末周行业停用 限制',rows)+'</section>'
+    $('mNotes').parentElement.insertAdjacentHTML('afterend','<section><h3>试算范围与缺口 <small>原策略信号与账户参数保留</small></h3><p>题材推导取最近 60 个交易日已披露的涨停原因标签。盘中强弱按前一日已知的月初主行业等权计算，使用 '+(x.coverage.行业快照?.length||0)+' 份快照，至少两只成员有报价。10 月沿用 9 月行业，12 月 21 日至 25 日停用行业涨幅。无主行业时不触发依赖板块的买入。末周停用人次包含已计入其他缺口的候选。未回封且缺开板次数时推断为零。北交所历史风险警示与退市状态不完整。</p><p>分时已核验 '+num(x.coverage.实柱||0,0)+' 根。缺分时 '+num(x.coverage.缺分时股日||0,0)+' 股日。缺额起停止当日后续撮合，空柱无成交，缺失期间持仓按收盘计值。S7 仅财报（双源核验后按披露日顺延），S8 仅预增，合同及产品价格线索尚未计入。以下缺口按候选人次统计，可重叠。</p></section>')
+    box.querySelectorAll('[data-trial]').forEach(b=>b.onclick=()=>{strategy=b.dataset.trial;$('dataset').value='trial';run()})
+    box.children[0].after(box.lastElementChild)
+    $('mRefresh').onclick=()=>marketView(box)
+    box.querySelectorAll('[data-old]').forEach(b=>b.onclick=async()=>{
+      const s=b.dataset.old
+      if(data!==base){$('dataset').value='annual';await run();if(data.origin!=='annual')return}
+      view('交易复盘');select(s)
+      const e=acc.events.find(e=>e.price)
+      if(e)stock(e.code,e.id)
+    })
+    let req=0
+    async function search(){
+      const k=$('mCode').value.trim().split(' ')[0],key=x.names[k]!=null?k:Object.keys(x.names).find(c=>x.names[c]===k)
+      const id=++req
+      $('mPlot').textContent=$('mNotes').textContent=$('mName').textContent=''
+      if(!key){$('mQuote').textContent='未找到该股票，请输入六位代码或完整名称';return}
+      $('mQuote').textContent='正在载入…'
+      try{
+        const r=await (await fetch('/market/'+key)).json()
+        if(id!==req||token!==marketRequest||page!=='全市场')return
+        if(r.error)throw Error(r.error)
+        marketCode=key
+        $('mName').textContent=key+' '+x.names[key]+'　'+r.bars.length+' 日'
+        marketChart(r)
+      }catch(e){if($('mQuote')&&id===req)$('mQuote').textContent=e.message}
+    }
+    $('mSearch').onclick=search
+    $('mCode').oninput=()=>{const v=$('mCode').value.trim();$('mList').innerHTML=Object.keys(x.names).filter(k=>k.includes(v)||x.names[k]?.includes(v)).slice(0,25).map(k=>'<option>'+esc(k+' '+x.names[k])+'</option>').join('')}
+    $('mCode').onkeydown=e=>{if(e.key==='Enter')search()}
+    $('mCode').value=marketCode
+    await search()
+  }catch(e){if(page==='全市场')box.textContent=e.message}
+}
+function marketChart({bars,news}){
+  const low=Math.min(...bars.map(b=>b[3])),high=Math.max(...bars.map(b=>b[2]))
+  const y=p=>207-178*(p-low)/(high-low||1),width=1110/bars.length
+  const ann=new Set(news.map(r=>r[0]))
+  const parts=bars.map(([day,o,h,l,c,a,v,z],i)=>{
+    const x=60+(i+.5)*width,color=c>=o?'#ff6877':'#35ce9a',w=Math.min(9,width*.7)
+    return '<g fill="'+color+'"><path stroke="'+color+'" d="M'+x+' '+y(h)+'V'+y(l)+'"/><rect x="'+(x-w/2)+'" y="'+y(Math.max(o,c))+'" width="'+w+'" height="'+Math.max(1,Math.abs(y(o)-y(c)))+'"/>'+(z?'<circle cx="'+x+'" cy="'+(y(h)-10)+'" r="4" fill="#ffb567"/>':'')+(ann.has(day)?'<circle cx="'+x+'" cy="220" r="4" fill="#6fa5f9"/>':'')+(i%Math.max(1,Math.ceil(bars.length/10))===0?'<text x="'+(x-20)+'" y="244">'+day.slice(5)+'</text>':'')+'</g>'
+  })
+  $('mPlot').innerHTML='<svg viewBox="0 0 1200 250" width="100%" fill="#91a6bf"><text x="4" y="33">'+num(high/100)+'</text><text x="4" y="207">'+num(low/100)+'</text>'+parts.join('')+'<path id="mLine" stroke="#bccbdb" stroke-dasharray="4 3"/></svg>'
+  function quote(i){
+    const [d,o,h,l,c,a,v,z]=bars[i],x=60+(i+.5)*width
+    $('mLine').setAttribute('d','M'+x+' 10V225')
+    $('mQuote').textContent=d+'　开 '+num(o/100)+'　高 '+num(h/100)+'　低 '+num(l/100)+'　收 '+num(c/100)+'　成交 '+num(a/1e8)+' 亿　'+(z?'首封 '+(z[0]||'缺报').replace(/^(\d\d)(\d\d)(\d\d)$/,'$1:$2:$3')+'　开板 '+(z[1]??'缺报')+'　'+(z[3]||'原因未披露'):'')
+  }
+  $('mPlot').onclick=e=>{const r=$('mPlot').firstChild.getBoundingClientRect();quote(Math.max(0,Math.min(bars.length-1,Math.floor(((e.clientX-r.left)*1200/r.width-60)/width))))}
+  quote(bars.length-1)
+  const rows=news.map(([d,t,title,url])=>[d,t||'区间外',esc(title),/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/[\d-]+\/\d+\.pdf$/i.test(url)?'<a target="_blank" rel="noopener" class="accent" href="'+url+'">公告原件 ↗</a>':'东财预告'])
+  $('mNotes').innerHTML=rows.length?grid('披露日 顺延观察日 公告线索（待核验） 来源',rows):'<p>当前公告索引无匹配记录</p>'
+}

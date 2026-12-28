@@ -1,0 +1,9 @@
+.local/
+历史缓存/
+__pycache__/
+*.pyc
+.env
+年度结果/
+*.log
+全市场/
+归因研究/*.csv

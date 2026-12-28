@@ -1,0 +1,410 @@
+"""八套独立策略和 G。输入为选股日表、配套五分钟行情，按日顺序回放。"""
+import csv
+import sys
+from collections import defaultdict
+from itertools import groupby
+from pathlib import Path
+from math import isfinite, floor, ceil
+from screeners import replay, day
+
+# 单股%、总仓%、单笔计划风险%、止损%、止盈%、回撤跟踪%、持有日上限
+RULE = {
+    "S1": (16, 64, .65, 4, 8, 4, 2),
+    "S2": (20, 60, .8, 5, 15, 5, 4),
+    "S3": (12, 36, .5, 5, 8, 4, 3),
+    "S4": (15, 45, .6, 4, 10, 4, 3),
+    "高位": (16, 48, .6, 4, 12, 4, 3),
+    "低位": (12, 48, .5, 4, 7, 3, 2),
+    "S6": (20, 60, .8, 5, 14, 5, 6),
+    "S7": (24, 72, 1.2, 7, 25, 9, 25),
+    "S8": (15, 45, .6, 4, 10, 4, 5),
+}
+ALL = ("S1","S2","S3","S4","S5","S6","S7","S8","G")
+TIMES = [f"{m//60:02}{m%60:02}" for start in (570,780) for m in range(start+5,start+121,5)]
+FIELDS = "日期 代码 时刻 开 高 低 收 成交量 成交额 昨收 涨停价 跌停价 昨五日线 昨二十日线 题材涨幅".split()
+CASH = 1_000_000
+SLIP = .001
+FEE = .0003
+TAX = .0005
+
+
+def bars(rows):
+    market = defaultdict(list)
+    for r in rows:
+        k = r["代码"]
+        if len(k) != 6 or not k.isdigit() or r["时刻"] not in TIMES or None in r:
+            raise ValueError(f"{k} 代码或时间有误")
+        values = tuple(float(r[s]) for s in FIELDS[3:])
+        o,h,l,c,v,a,p,u,b,m,f,g = values
+        if (not all(map(isfinite, values)) or not (0 < b <= l <= min(o,c) <= max(o,c) <= h <= u)
+                or min(p,m,f)<=0 or not b<p<u or v<0 or (v==0 and a!=0)
+                or (v>0 and not l-.011<=a/v<=h+.011)):
+            raise ValueError(f"{k} 行情、均线或成交量额有误")
+        seq = market[k]
+        if len(seq)>=48 or TIMES[len(seq)]!=r["时刻"] or (seq and seq[0][6:11]!=values[6:11]):
+            raise ValueError(f"{k} 顺序或日常量错误")
+        seq.append(values)
+    if any(len(x)!=48 for x in market.values()):
+        raise ValueError("每股须有48根五分钟线，停牌日填全天零量")
+    return market
+
+
+def signal(s, i, seq, avg):
+    o,h,l,c,v,a,p,u,b,m,f,g = seq[i]
+    if v<=0 or i>=46:
+        return False
+    y = seq[i-1][3] if i else seq[0][0]
+    r = 100*(c/p-1)
+    if s=="S1":
+        return i<12 and .98*u<=c<u and c>avg and g>0
+    if s=="S2":
+        return i<6 and .97*u<=c<u and c>y and g>=1
+    if s=="S3":
+        return 1<=i<24 and min(x[2] for x in seq[:i+1])<=.97*p and y<=avg<c and c<p
+    if s=="S4":
+        return i<24 and r>=5 and g>=2 and c>avg
+    if s=="高位":
+        return i<9 and r>=5 and c>avg and g>0
+    if s=="低位":
+        return 2<=i<24 and r>=2 and c>max(x[1] for x in seq[:2]) and g>=1
+    if s=="S6":
+        return i>=2 and c>avg and r>g>0 and l<=1.005*avg and c>y
+    if s=="S7":
+        return l<=1.01*f and c>=f and c>y and c>=avg
+    return i<24 and c>p and c>avg and r>g and g>=0
+
+
+def reason(pos, bar, avg, i, state, rules=RULE):
+    s = pos["s"]
+    o,h,l,c,v,a,p,u,b,m,f,g = bar
+    _,_,_,stop,target,trail,ttl = rules[s]
+    base = pos["price"]
+    pos["peak"] = max(pos["peak"],c)
+    if c<=base*(1-stop/100):
+        return "成本止损"
+    if pos["peak"]>=base*(1+trail/100) and c<=pos["peak"]*(1-trail/100):
+        return "盈利回撤"
+    if c>=base*(1+target/100) and c<u:
+        return "止盈"
+    if s=="S1" and pos["age"]>=2 and i>=1 and c<p and c<avg:
+        return "隔日走弱"
+    if s=="S2" and g<0 and c<avg:
+        return "题材转弱"
+    if s=="S3" and c<pos["anchor"]:
+        return "反弹破底"
+    if s=="S4" and g<=0 and c<avg:
+        return "共振消失"
+    if s in ("高位","低位") and (state=="退潮" or (c<avg and c<p)):
+        return "情绪或分时失效"
+    if s=="S6" and g<0 and 100*(c/p-1)<g:
+        return "弱于下跌题材"
+    if s=="S7" and c<.98*f:
+        return "趋势破坏"
+    if s=="S8" and c<pos["ref"] and c<avg:
+        return "事件失效"
+    if i>=45 and pos["age"]>=ttl:
+        return "期限"
+    return ""
+
+
+def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, actions=None, rules=RULE, slip=SLIP, config=None):
+    cash = last = peak = highwater = CASH
+    config=config or {}
+    commission=config.get("fee",FEE)
+    held, order = {}, {}
+    pause = 0
+    worst = 0
+    count = 0
+    stream = iter(groupby(minutes, lambda r: day(r["日期"])))
+    previous = None
+    last_exit = {}
+    resume=config.get("resume")
+    if resume:
+        cash,last,peak,highwater,worst,count,pause=[resume[k] for k in ("cash","last","peak","highwater","worst","count","pause")]
+        held={k:dict(x) for k,x in resume["held"].items()}
+        order=resume["pending"].copy()
+        last_exit=resume["last_exit"].copy()
+    for session,(d, picks, state) in enumerate(daily,resume["session"] if resume else 0):
+        if previous is None:
+            previous = d,picks,state
+            continue
+        date_, batch = next(stream, (None,None)) if markets is None else (d,None)
+        if date_!=d:
+            raise ValueError(f"五分钟日历不匹配，应为 {d}，收到 {date_}")
+        market = bars(batch) if markets is None else markets[str(d)]
+        yesterday, watch, phase = previous
+        # 仅按昨收权益与历史收盘高点决定新增预算，不强行卖出老仓。
+        limits=config.get("gcap",(12,48,.45))
+        if name=="G" and config.get("dynamic"):
+            limits=(8,24,.30) if last<=highwater*.96 else (16,48,.60)
+        previous = d,picks,state
+        pool = {}
+        for label, rank, k, note in watch:
+            if label==name and (not config.get("top") or rank<=config["top"]):
+                routes = note.split()[-1].split("+") if name=="G" else [name]
+                pool[k] = [phase if s=="S5" else s for s in routes]
+        active = set(pool)|set(held)
+        if active-market.keys():
+            raise ValueError(f"{d} 缺行情 {sorted(active-market.keys())[:5]}")
+        for k,pos in held.items():
+            if actions and (str(d),k) in actions:
+                dividend,ratio=actions[str(d),k]
+                credit=pos["qty"]*dividend
+                cash+=credit
+                pos["qty"]=round(pos["qty"]*ratio)
+                for field in ("price","peak","ref","anchor","mark"):
+                    pos[field]=(pos[field]-dividend)/ratio
+                if 'ranges' in pos:
+                    pos['ranges']=[x/ratio for x in pos['ranges']]
+                    if 'prev_close' in pos and config.get('hold')=='quarter':pos['prev_close']=(pos['prev_close']-dividend)/ratio
+                if 'floor' in pos:pos['floor']=(pos['floor']-dividend)/ratio
+                if trace:
+                    trace(kind="权益",day=str(d),index=0,code=k,side="权益",route=pos["s"],
+                          cause="除权除息",detail=f"每股派 {dividend:g} 元，股数乘 {ratio:g}",
+                          position=pos.copy(),credit=credit,cash=round(cash,2))
+            if abs(market[k][0][6]-pos["mark"])>.011:
+                raise ValueError(f"{d} {k} 昨收不连续，请核对除权及停牌")
+            pos["age"]+=1
+        sold = set()
+        vol, amt = defaultdict(float), defaultdict(float)
+        blocked = pause>0
+        pause = max(0,pause-1)
+        def record(kind, k, detail="", **extra):
+            if trace is not None:
+                side, route, cause, _ = order[k]
+                if name=="G" and config.get("dynamic") and side=="买" and kind=="信号":
+                    extra.update(limits=limits,prior_dd=100*(1-last/highwater))
+                trace(kind=kind, day=str(d), index=i, code=k, side=side, route=route,
+                      cause=cause, detail=detail, position=held.get(k, {}).copy(), **extra)
+
+        limit=config.get("bars",{}).get(str(d),48)
+        if not 1<=limit<=48:raise ValueError("已完成柱数非法")
+        for i,time in enumerate(TIMES[:limit]):
+            # 仅用当前开盘和上一根已完成的信息。无成交的柱不撮合。
+            def exposure():
+                return sum(market[k][i][0]*x["qty"] for k,x in held.items())
+            for k in sorted(order, key=lambda k: order[k][0]=="买"):
+                side,s,why,anchor = order[k]
+                o,h,l,c,v,a,p,u,b,m,f,g = market[k][i]
+                buy = side=="买"
+                if not v or (o>=u if buy else o<=b):
+                    record("受阻", k, "无成交量" if not v else ("涨停无法买入" if buy else "跌停无法卖出"))
+                    if buy:
+                        del order[k]
+                    continue
+                price = min(u,ceil(o*(1+slip)*100)/100) if buy else max(b,floor(o*(1-slip)*100)/100)
+                if buy:
+                    if name=="S4" and len(held)>=3:
+                        record("受阻", k, "已达三股上限")
+                        del order[k]
+                        continue
+                    cap,total,risk,stop,*_ = rules[s]
+                    if name=="G":
+                        cap,total,risk = limits
+                    used = exposure()
+                    budget = min(last*cap/100,last*risk/stop,last*total/100-used,cash-5)
+                    if why=="趋势加仓":
+                        if k not in held or price<=held[k]["price"]:
+                            record("受阻", k, "加仓开盘价未超过成本")
+                            del order[k]
+                            continue
+                        budget = min(budget,last*min(cap/100,risk/stop)-held[k]["qty"]*o)
+                    elif s=="S7":
+                        budget /= 2
+                    qty = floor(budget/(price*(1+commission)*100))*100
+                    if qty < (200 if k.startswith(("688","689")) else 100):
+                        record("受阻", k, "可用预算不足最小买入量")
+                        del order[k]
+                        continue
+                    if k in held:
+                        pos=held[k]
+                        pos["price"]=(pos["price"]*pos["qty"]+qty*price)/(pos["qty"]+qty)
+                        pos["qty"]+=qty
+                        pos["added"]=True
+                    else:
+                        held[k]=dict(price=price,peak=price,anchor=anchor,ref=p,qty=qty,s=s,age=1,added=False)
+                    # 当日新购部分冻结；保守地将整笔合并仓位延至下一日处理。
+                    held[k]["locked"]=d
+                else:
+                    if held[k]["locked"]==d:
+                        record("受阻", k, "T+1 当日仓位冻结")
+                        continue
+                    remaining=held[k]["qty"]
+                    half=remaining//200*100
+                    if why=="分批止盈" and half>0 and price>held[k]["price"]:
+                        qty=half
+                        held[k]["qty"]-=qty
+                    else:
+                        qty=held.pop(k)["qty"]
+                        sold.add(k)
+                        last_exit[k]=session
+                value = qty*price
+                fee = max(5,value*commission)+(0 if buy else value*TAX)
+                cash += (-value if buy else value)-fee
+                record("成交", k, price=price, qty=qty, fee=round(fee,2), cash=round(cash,2),
+                       budget=round(budget,2) if buy else None)
+                del order[k]
+                count+=1
+                fills.writerow([name,d,time,k,side,s,qty,price,round(fee,2),why])
+            for k in sorted(active):
+                bar=market[k][i]
+                vol[k]+=bar[4]
+                amt[k]+=bar[5]
+                if k not in held or not bar[4] or k in order:
+                    continue
+                x=held[k]
+                avg=amt[k]/vol[k]
+                why=reason(x,bar,avg,i,phase,rules)
+                mode=config.get("hold")
+                if mode=='sleader' and x['s']!='S6':mode=None
+                if config.get('early') and not why and x['s']=='S6' and x['age']==2:
+                    from cycle_rules import weak
+                    if weak(market[k],i):why='早期失效'
+                median=config.get('medians',{}).get(str(yesterday))
+                if config.get('bear') and median is not None and median<=-1 and bar[3]<min(avg,bar[6]) and why in ('','期限'):
+                    why='下跌市走弱'
+                    x['weak_median']=median
+                if mode in ('quarter','stairs'):
+                    from exit_trials import adjust
+                    why=adjust(mode,x,market[k],i,why,rules)
+                    if mode=='stairs':mode=None
+                if mode=='atr':
+                    # 用持仓期间最近十四根有效五分钟柱，包含隔夜跳空。
+                    prev=x.get('prev_close',bar[6]) if i else bar[6]
+                    spans=x.get('ranges',[])[-13:]+[max(bar[1],prev)-min(bar[2],prev)]
+                    x.update(ranges=spans,prev_close=bar[3])
+                    if len(spans)==14 and x['peak']>=x['price']*(1+rules[x['s']][5]/100):
+                        x['atr']=sum(spans)/14
+                        x['floor']=max(x.get('floor',0),x['peak']-3*x['atr'])
+                        if bar[3]<=x['floor'] and why in ('','止盈','期限'):why='ATR移动止盈'
+                can_extend=why in ("止盈","期限") or (mode=="adaptive" and why=="盈利回撤")
+                if mode and (can_extend or (not why and x.get("extension"))):
+                    c,p,m5,m20,g=bar[3],bar[6],bar[9],bar[10],bar[11]
+                    trigger=x.get("extension",why)
+                    strong=c>max(x["price"],avg,m5) and m5>m20
+                    # 首次确认仍使用实时均价。续持后只在尾盘复核五日趋势，风险退出优先。
+                    if mode=="daily" and "extension" in x:
+                        strong=i<45 or (c>m5 and m5>m20)
+                    if mode=='sleader':
+                        from cycle_rules import leading
+                        strong=strong and leading(market[k],i)
+                    if mode=='chief':
+                        from exit_trials import leading
+                        strong=strong and leading(market[k],i)
+                    if mode=='front':
+                        strong=strong and 100*(c/p-1)>=g+3 and g>=0
+                    if mode in ('atr','quarter'):
+                        strong=strong and trigger=='止盈' and 'floor' in x and c>x['floor']
+                    if mode=="adaptive":
+                        recent=market[k][max(0,i-5):i]
+                        trail=rules[x["s"]][5]
+                        margin=min(trail/2,100*(max((r[1] for r in recent),default=c)-min((r[2] for r in recent),default=c))/c)
+                        strong=strong and i>=5 and c>x["peak"]*(1-(trail+margin)/100)
+                    if mode=="half":
+                        min_qty=200 if k.startswith(("688","689")) else 100
+                        strong=strong and trigger=="止盈" and ("extension" in x or (x["qty"]>=2*min_qty and x["locked"]!=d))
+                    if mode=="expiry":strong=strong and trigger=="期限"
+                    if mode=="relative":strong=strong and 100*(c/p-1)>g>=0
+                    if mode=="volume":
+                        recent=market[k][max(0,i-3):i]
+                        strong=strong and i>=3 and c>p and bar[4]*3>=sum(t[4] for t in recent)
+                    if strong and x["age"]-x.get("since",x["age"])<5:
+                        if "extension" not in x:
+                            x.update(extension=trigger,since=x["age"])
+                            if trace:
+                                trace(kind="续持",day=str(d),index=i,code=k,side="持",route=x["s"],cause=trigger,
+                                      position=x.copy(),avg=avg,detail="",checks=[["原退出条件",trigger],
+                                      ["收盘 / 成本 / 均价",f"{c:.3f} / {x['price']:.3f} / {avg:.3f}"],
+                                      ["昨五日线 > 二十日线",f"{m5:.3f} > {m20:.3f}"],
+                                      ["涨幅 / 主行业",f"{100*(c/p-1):.2f}% / {g:.2f}%" if isfinite(g) else "行业缺报"],
+                                      ["本柱量 / 前三柱均量",f"{bar[4]:.0f} / {sum(t[4] for t in market[k][max(i-3,0):i])/3:.0f}" if i>=3 else "不足三柱"]])
+                            if mode=="half":
+                                order[k]=("卖",x["s"],"分批止盈",0)
+                                record("信号",k,avg=avg,phase=phase)
+                        continue
+                    if "extension" in x:why="续持结束"
+                if why:
+                    order[k]=("卖",x["s"],why,0)
+                    record("信号", k, avg=avg, phase=phase)
+                elif (x["s"]=="S7" and not x.get("extension") and not blocked and not x["added"] and i<46 and i>0
+                      and (name!="G" or (bar[3]>=avg and bar[11]>=0))
+                      and x["age"]>1 and market[k][i-1][3]<=bar[9]<bar[3] and bar[3]>x["price"]):
+                    order[k]=("买","S7","趋势加仓",0)
+                    record("信号", k, avg=avg)
+            if not blocked:
+                for k,routes in pool.items():
+                    if k in held or k in sold or k in order or not vol[k]:
+                        continue
+                    if session-last_exit.get(k,-10000)<=config.get("cooldown",0):
+                        continue
+                    seq=market[k]
+                    avg=amt[k]/vol[k]
+                    if config.get("pullback") and not (i>0 and seq[i-1][3]>avg and seq[i][2]<=avg<=seq[i][3]):
+                        continue
+                    if (config.get("require_sector") and not isfinite(seq[i][11])) or seq[i][11] < config.get("theme",-100):
+                        continue
+                    if name=="G" and (seq[i][3]<avg or not seq[i][11]>=0):
+                        continue
+                    # G 在同一根柱只选一个已触发的主策略，成交后不换退出规则。
+                    for s in routes:
+                        if signal(s,i,seq,avg):
+                            if s=='S6' and config.get('entry_check') and not config['entry_check'](str(d),k,i,seq,avg):
+                                continue
+                            order[k]=("买",s,"首次确认",min(x[2] for x in seq[:i+1]))
+                            if trace is not None:
+                                note=next(text for label,_,code,text in watch if label==name and code==k)
+                                record("信号", k, note=note, selected=str(yesterday), avg=avg)
+                            break
+        for k,x in held.items():
+            x["mark"]=market[k][limit-1][3]
+        nav=cash+sum(x["qty"]*x["mark"] for x in held.values())
+        dd=1-nav/peak
+        if limit==48 and nav<=last*(1-config.get("daily",2 if name=="G" else 3)/100):
+            pause=2
+        if limit==48 and dd>=config.get("dd",8 if name=="G" else 12)/100:
+            pause=max(pause,5)
+            for k,x in held.items():
+                order[k]=("卖",x["s"],"账户回撤",0)
+                record("信号", k, drawdown=dd*100)
+            peak=nav
+        peak=max(peak,nav)
+        last=nav
+        highwater=max(highwater,nav)
+        worst=max(worst,1-nav/highwater)
+        curve.writerow([name,d,round(nav,2),round(cash,2),len(held),round((1-nav/highwater)*100,4),pause,
+                        "|".join(sorted(order))])
+    if "ledger" in config:
+        config["ledger"].update(held=held,pending=order,cash=cash,pause=pause,last_exit=last_exit,last=last,peak=peak,
+                                highwater=highwater,worst=worst,count=count,session=session)
+    if previous is None or next(stream,None) is not None:
+        raise ValueError("日表和五分钟日历不匹配")
+    return name,count,round(100*(last/CASH-1),4),round(worst*100,4),len(held)
+
+
+if __name__=="__main__":
+    if len(sys.argv)!=5:
+        raise SystemExit("用法：py backtest.py 日线.csv 五分钟.csv 新结果目录 全部或策略编号")
+    using=ALL if sys.argv[4]=="全部" else (sys.argv[4],)
+    if not set(using)<=set(ALL):
+        raise SystemExit("策略编号错误")
+    with open(sys.argv[1],encoding="utf-8-sig",newline="") as f:
+        days=list(replay(csv.DictReader(f)))
+    if len(days)<2:
+        raise ValueError("至少需要26个交易日")
+    path=Path(sys.argv[3])
+    path.mkdir()
+    with (path/"成交.csv").open("w",encoding="utf-8-sig",newline="") as a, (path/"净值.csv").open("w",encoding="utf-8-sig",newline="") as b:
+        fills,curve=csv.writer(a),csv.writer(b)
+        fills.writerow("策略 日期 柱末时刻 代码 方向 路线 数量 价格 费用 原因".split())
+        curve.writerow("策略 日期 权益 现金 持股数 历史回撤百分比 暂停余日 未决退出".split())
+        results=[]
+        for name in using:
+            with open(sys.argv[2],encoding="utf-8-sig",newline="") as f:
+                rows=csv.DictReader(f)
+                if rows.fieldnames!=FIELDS:
+                    raise ValueError("五分钟表头应为 "+",".join(FIELDS))
+                results.append(simulate(name,days,rows,fills,curve))
+    with (path/"汇总.csv").open("w",encoding="utf-8-sig",newline="") as f:
+        writer=csv.writer(f)
+        writer.writerow("策略 成交次数 收益百分比 最大回撤百分比 期末持股数".split())
+        writer.writerows(results)

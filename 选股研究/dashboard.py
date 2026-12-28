@@ -255,6 +255,11 @@ class Handler(BaseHTTPRequestHandler):
                 data=(json.dumps(dates()).encode() if path=='/reports' else
                       archive_path('日报',path.rsplit('/',1)[1]).read_bytes())
                 mime='application/json'
+            elif path=="/duo":
+                from duo import OUT
+                local=OUT/'研究.json'
+                data=(local if local.exists() else ROOT.parent/'docs'/'duo.json').read_bytes()
+                mime='application/json'
             elif path=="/caps":
                 from cap_run import DEST
                 local=DEST/'报告.json'

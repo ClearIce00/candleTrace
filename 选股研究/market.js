@@ -181,12 +181,13 @@ async function capView(box){
   try{
     const data=await getLive('/caps')
     if(page!=='三股对照')return
-    box.innerHTML='<section><h3>原规则与三股限仓　<select id="capPeriod"></select>　<select id="capFamily"></select>　<select id="capSort"></select></h3>'+
+    box.innerHTML='<section id="duo">读取 S7 与 S8 离线实验…</section><section><h3>原规则与三股限仓　<select id="capPeriod"></select>　<select id="capFamily"></select>　<select id="capSort"></select></h3>'+
       '<p>'+data.start+' 至 '+data.end+' · '+data.days+' 个交易日 · 每账户初始 100 万元，资金与持仓跨年延续 · '+data.matched+' 个旧档案已核对</p>'+
       '<div class="mCards" id="capStats"></div><p>表中按原规则 → 三股上限显示，括号为限仓减原规则。收益、回撤和利用率差值单位为百分点。点击账户查看各年度费用与换手。</p>'+
       '<div id="capGrid" style="max-height:480px;overflow:auto"></div></section><section id="capDetail"></section>'+
       '<section><h3>统计口径</h3><p>资金利用率为每日收盘持仓市值占净值比例的算术平均。成本包含佣金、卖出印花税和相对执行柱开盘的模拟滑点，已经计入净收益。成本率为区间总成本除以日均净值。年内回撤从上年末净值开始计算，非年初重新建仓。</p>'+
       '<p>沪深历史五分钟快照至 2026-12-25。'+(data.end>'2026-12-25'?'12 月 28 日使用本机采样柱，沿用上个交易日收盘候选，未接入模拟资金。':'')+'行业与首板存在代理字段。G-pulse 在沪深历史样本上按有量柱计算上涨家数，原版也保留 3000 家门槛。S4 原本只在成交时限三股，新版满仓时也停止新开仓信号。对照不影响实时账户。</p></section>'
+    duoView($('duo'))
     const period=$('capPeriod'),family=$('capFamily'),sort=$('capSort')
     const keys=Object.keys(data.titles)
     for(const k of ['全期','截至12月25日','2022','2023','2024','2025','2026'])period.add(new Option(k,k))
@@ -221,4 +222,37 @@ async function capView(box){
     period.onchange=family.onchange=sort.onchange=update
     update()
   }catch(e){if(page==='三股对照')box.textContent='未能载入对照报告，请检查本地回测档案。'+e.message}
+}
+
+async function duoView(box){
+  try{
+    const {rows,tests,end,days}=await getLive('/duo')
+    const keys=Object.keys(rows)
+    const num=x=>x.toFixed(2)
+    const options=list=>list.map(x=>'<option>'+esc(x)+'</option>').join('')
+    box.innerHTML='<h3>S7 趋势与 S8 事件 · 三席实验　<select id="duoPeriod">'+options(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></h3>'+
+      '<p>2022-01-04 至 '+esc(end)+' · '+days+' 日 · S7-regime、S8-Core、S78 共用资金组合各自独立回测，每户最多三股。原预算保留各路线仓位限制，数字为单股预算百分比。动态以 20% 起步，昨收净值回撤达到 5% 时新预算减半。S7 首笔仅用一半。相对强度用原预算，按信号柱个股涨幅减行业涨幅降序。</p>'+
+      '<p>收益差以同组原预算为基准，动态单独与 20% 比较。回撤为所选区间最大回撤。</p><div id="duoTable" style="max-height:365px;overflow:auto"></div>'+
+      '<details open><summary>两年训练，下一年验证 · 固定预算选择</summary><p>仅在 10%、20%、30% 中按两年平均收益减平均最大回撤选取。每年观察被选账户的次年表现，账户各自跨年延续。各折不能拼成实际换仓收益。既往已看过历史，仍有筛选偏差。</p><div id="duoWalk"></div></details>'+
+      '<details><summary>全期平仓归因 · 查看大赢家依赖程度</summary><select id="duoKey">'+options(keys)+'</select><div id="duoGroups"></div><p>每组单独剔除最多五笔最大盈利。平仓盈亏含分红、费用和滑点，不含未平仓浮盈。按加仓和退出原因分别分组，不能跨维度相加。加仓发生在走势走强后，组间差异不代表加仓带来的增量收益。</p></details>'
+    const find=id=>box.querySelector('#'+id)
+    const period=find('duoPeriod'),key=find('duoKey')
+    function metrics(m){return [num(m.ret),num(m.dd),num(m.use),num(m.cost/10000),m.count,m.empty]}
+    const head='收益% 回撤% 利用率% 成本万 成交笔 空仓日'
+    period.onchange=()=>{
+      find('duoTable').innerHTML=grid('账户 '+head+' 收益差(点)',keys.map(k=>{
+        const m=rows[k].metrics[period.value]
+        const base=k.split('-')[0]+(k.endsWith('动态')?'-20':'-原预算')
+        return [esc(k),...metrics(m),num(m.ret-rows[base].metrics[period.value].ret)]
+      }))
+    }
+    key.onchange=()=>{
+      find('duoGroups').innerHTML=grid('维度 笔数 胜率% 平均盈利元 平均亏损元 净额元 去前五元',
+        rows[key.value].groups.map(([label,n,...v])=>[esc(label),n,...v.map(num)]))
+    }
+    find('duoWalk').innerHTML=grid('测试年 选中 训练分 '+head+' 原预算收益%',tests.map(([y,k,score])=>
+      [y,esc(k),num(score),...metrics(rows[k].metrics[y]),num(rows[k.split('-')[0]+'-原预算'].metrics[y].ret)]))
+    period.onchange()
+    key.onchange()
+  }catch(e){box.textContent='双策略报告读取失败 · '+e.message}
 }

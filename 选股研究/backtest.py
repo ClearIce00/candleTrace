@@ -147,7 +147,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
         previous = d,picks,state
         pool = {}
         for label, rank, k, note in watch:
-            if label==name and (not config.get("top") or rank<=config["top"]):
+            if name=="S78":
+                pool.setdefault(k,[]).append(label)
+            elif label==name and (not config.get("top") or rank<=config["top"]):
                 routes = note.split()[-1].split("+") if name=="G" else [name]
                 pool[k] = [phase if s=="S5" else s for s in routes]
         active = set(pool)|set(held)
@@ -215,6 +217,11 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     cap,total,risk,stop,*_ = rules[s]
                     if name=="G":
                         cap,total,risk = limits
+                    if config.get("allocation"):
+                        cap=config["allocation"]
+                        if config.get("reduce") and last<=highwater*.95:
+                            cap/=2
+                        risk,total=stop*cap/100,100
                     used = exposure()
                     budget = min(last*cap/100,last*risk/stop,last*total/100-used,cash-5)
                     if why=="趋势加仓":
@@ -349,7 +356,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     order[k]=("买","S7","趋势加仓",0)
                     record("信号", k, avg=avg)
             if allow_buy and (not config.get("three_only") or len(held)<3):
-                for k,routes in pool.items():
+                candidates=pool.items()
+                if config.get("relative_rank"):
+                    # 同柱信号按已完成柱的个股超行业涨幅排序，缺行业排末。
+                    def priority(item):
+                        bar=market[item[0]][i]
+                        return bar[11]-100*(bar[3]/bar[6]-1) if isfinite(bar[11]) else float("inf")
+                    candidates=sorted(candidates,key=priority)
+                for k,routes in candidates:
                     if k in held or k in sold or k in order or not vol[k]:
                         continue
                     if session-last_exit.get(k,-10000)<=config.get("cooldown",0):
@@ -364,6 +378,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     # G 在同一根柱只选一个已触发的主策略，成交后不换退出规则。
                     for s in routes:
+                        if name=="S78" and s=="S8" and session-last_exit.get(k,-10000)<=5:
+                            continue
                         if s in config.get("exclude",()):
                             continue
                         if signal(s,i,seq,avg):
@@ -371,7 +387,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                                 continue
                             order[k]=("买",s,"首次确认",min(x[2] for x in seq[:i+1]))
                             if trace is not None:
-                                note=next(text for label,_,code,text in watch if label==name and code==k)
+                                note=next(text for label,_,code,text in watch if label==(s if name=="S78" else name) and code==k)
                                 record("信号", k, note=note, selected=str(yesterday), avg=avg)
                             break
         for k,x in held.items():

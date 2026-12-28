@@ -23,6 +23,7 @@ def main():
     mode.add_argument('--market', action='store_true', help='只更新沪深京整包')
     mode.add_argument('--increment', action='store_true', help='更新沪深京收盘分区')
     mode.add_argument('--reproduce', action='store_true', help='自动准备真实五分钟数据并复现固定季度')
+    mode.add_argument('--duo',action='store_true',help='复算三席 S7、S8 及组合，先运行 --cap')
     mode.add_argument('--cap',action='store_true',help='79 个策略原规则与三股上限双向复算')
     mode.add_argument('--quality',action='store_true',help='策略有效性与滚动验证')
     mode.add_argument('--audit',action='store_true',help='全期审计、独立年度和跨年连续账户')
@@ -46,9 +47,12 @@ def main():
         from increments import update
         update()
         return 0
-    if args.reproduce or args.years or args.audit or args.quality or args.cap:
+    if args.reproduce or args.years or args.audit or args.quality or args.cap or args.duo:
         if not PYTHON.exists() or subprocess.call([PYTHON, '-c', 'import duckdb,numpy,pandas']):
             subprocess.run([sys.executable, ROOT/'start.py','--install'],check=True)
+        if args.duo:
+            if args.start or args.end:parser.error('三席组合使用固定五年区间')
+            return subprocess.call([PYTHON,'-u',APP/'duo.py'],cwd=APP)
         if args.cap:
             if args.start or args.end:parser.error('限仓实验使用固定历史区间')
             return subprocess.call([PYTHON,'-u',APP/'cap_run.py']+(['--refresh'] if args.refresh else []),cwd=APP)

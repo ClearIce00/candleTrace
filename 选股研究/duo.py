@@ -1,0 +1,79 @@
+"""离线三席实验。读取同一行情窗口，逐账户独立结转。"""
+import gzip
+import json
+import subprocess
+import sys
+from cap_run import ROOT,HERE,Rows,TIMES,simulate
+from cap_report import TAGS,EXTRA_DAY
+from versions import market_ok
+from windows_run import FIRST,LAST,windows
+
+OUT=ROOT/'双策略'
+PLANS={'原预算':{},**{str(n):dict(allocation=n) for n in (10,20,30)},
+       '动态':dict(allocation=20,reduce=True),'相对强度':dict(relative_rank=True)}
+
+
+def read(tag):
+    with gzip.open(OUT/(tag+'.gz'),'rt',encoding='utf8') as f:
+        return json.load(f)
+
+
+def part(a,b,prior,data=None):
+
+    if b==EXTRA_DAY:
+        from live_feed import Tape
+        from market_sync import load
+        meta=load('模拟','行情'+b)
+        if meta['count']!=48 or meta['prior']!=prior:raise ValueError('增量未完整')
+        market={b:Tape(meta)}
+        cash={(b,k):v for k,v in meta['actions'].items()}
+        days=[[prior,[],''],[b,[],'收盘']]
+    else:
+        if data is None:
+            from reproduce import inputs
+            data=inputs((a,b),True)
+        market,_,daily,cash,factors,_,_=data
+        days=[(d,[x for x in p if x[0] in ('S7','S8')] if market_ok('regime',factors[d][0],state) else [],state)
+              for d,p,state in daily]
+    old=read(prior) if prior else {}
+    result={}
+    for s in ('S7','S8','S78'):
+        seq=[(d,[x for x in p if x[0]==s or s=='S78'],state) for d,p,state in days]
+        for label,options in PLANS.items():
+            key=s+'-'+label
+            ledger={}
+            cfg=dict(options,three_only=True,audit=True,ledger=ledger,cooldown=5 if s=='S8' else 0)
+            if prior:
+                cfg['resume']=old[key]['ledger']
+                if seq[0][0]!=old[key]['next'][0]:raise ValueError('跨期断档')
+                seq[0]=old[key]['next']
+            fills,curve=Rows(),Rows()
+            stats=simulate(s,seq,[],fills,curve,markets=market,actions=cash,config=cfg)
+            for f in fills:
+                _,day,t,k,side,_,qty,price,fee,_=f
+                bar=market[day][k][TIMES.index(t)]
+                if not bar[2]<=price<=bar[1]:raise ValueError('成交越界')
+                f.append(round((price-bar[0])*(1 if side=='买' else -1)*qty,6))
+            result[key]=dict(ledger=ledger,curve=curve,fills=fills,next=seq[-1])
+            print(b,key,stats,flush=True)
+    OUT.mkdir(exist_ok=True)
+    with gzip.open(OUT/(b+'.gz'),'wt',encoding='utf8') as f:
+        json.dump(result,f,ensure_ascii=False,allow_nan=False)
+
+
+if __name__=='__main__':
+    if len(sys.argv)>1:
+        part(*sys.argv[1:])
+    else:
+        prior=''
+        periods=[*windows(FIRST,LAST),('2026-12-19',TAGS[-1])]
+        if (HERE/'全市场'/'模拟'/('行情'+EXTRA_DAY+'.json.gz')).exists():
+            periods.append((EXTRA_DAY,EXTRA_DAY))
+        from cap_run import DEST
+        if any(not (DEST/(b+'.gz')).exists() for _,b in periods):
+            raise SystemExit('需要同区间三股基线，请先执行 py start.py --cap')
+        for a,b in periods:
+            subprocess.run([sys.executable,'-u',HERE/'duo.py',a,b,prior],check=True)
+            prior=b
+        from duo_report import build
+        build(prior==EXTRA_DAY)

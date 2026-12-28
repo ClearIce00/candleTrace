@@ -2,3 +2,6 @@ __pycache__/
 .env
 *.pyc
 选股研究/本次回测/
+.venv/
+行情库/
+自选股.txt

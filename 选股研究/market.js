@@ -55,6 +55,27 @@ async function marketView(box){
     await search()
   }catch(e){if(page==='全市场')box.textContent=e.message}
 }
+function dailyView(box){
+  box.innerHTML='<section><h3>真实历史日线 <input aria-label="股票代码" id="dailyCode" value="000001" maxlength="6"><select id="dailySource" aria-label="日线来源"><option value="auto">自动选择</option><option value="qq">腾讯自选股</option><option value="tdx">通达信</option></select><button id="dailyLoad" class="accent">读取缓存</button><select id="dailyPeriod"><option value="250">近 250 日</option><option value="60">近 60 日</option><option value="0">全部</option></select><span id="dailyInfo"></span></h3><div id="mQuote"></div><div id="mPlot"></div><div id="mNotes" hidden></div><p>未复权 · 点击 K 线查看价格。此页独立读取本地行情库，不使用演示交易。默认代码 000001、600519、300750、688981。更新后点击读取缓存即可。</p></section>'
+  async function load(){
+    const token=++marketRequest
+    const code=$('dailyCode').value.trim()
+    $('mPlot').textContent=$('dailyInfo').textContent=''
+    $('mQuote').textContent='读取中…'
+    try{
+      if(!/^[0-9]{6}$/.test(code))throw Error('请输入六位代码')
+      const r=await (await fetch('/daily/'+$('dailySource').value+'/'+code)).json()
+      if(token!==marketRequest||page!=='历史日线')return
+      if(r.error)throw Error(r.error)
+      const bars=r.bars.slice(-Number($('dailyPeriod').value))
+      $('dailyInfo').textContent=r.source+' · '+code+' · '+bars[0][0]+' 至 '+bars.at(-1)[0]+' · 共缓存 '+r.bars.length+' 日'
+      marketChart({bars,news:[]})
+    }catch(e){if(token===marketRequest&&page==='历史日线')$('mQuote').textContent=e.message}
+  }
+  $('dailyLoad').onclick=$('dailyPeriod').onchange=$('dailySource').onchange=load
+  $('dailyCode').onkeydown=e=>{if(e.key==='Enter')load()}
+  load()
+}
 function marketChart({bars,news}){
   const low=Math.min(...bars.map(b=>b[3])),high=Math.max(...bars.map(b=>b[2]))
   const y=p=>207-178*(p-low)/(high-low||1),width=1110/bars.length
@@ -67,7 +88,7 @@ function marketChart({bars,news}){
   function quote(i){
     const [d,o,h,l,c,a,v,z]=bars[i],x=60+(i+.5)*width
     $('mLine').setAttribute('d','M'+x+' 10V225')
-    $('mQuote').textContent=d+'　开 '+num(o/100)+'　高 '+num(h/100)+'　低 '+num(l/100)+'　收 '+num(c/100)+'　成交 '+num(a/1e8)+' 亿　'+(z?'首封 '+(z[0]||'缺报').replace(/^(\d\d)(\d\d)(\d\d)$/,'$1:$2:$3')+'　开板 '+(z[1]??'缺报')+'　'+(z[3]||'原因未披露'):'')
+    $('mQuote').textContent=d+'　开 '+num(o/100)+'　高 '+num(h/100)+'　低 '+num(l/100)+'　收 '+num(c/100)+(a==null?'　成交量 '+num(v,0)+' 股':'　成交 '+num(a/1e8)+' 亿　')+(z?'首封 '+(z[0]||'缺报').replace(/^(\d\d)(\d\d)(\d\d)$/,'$1:$2:$3')+'　开板 '+(z[1]??'缺报')+'　'+(z[3]||'原因未披露'):'')
   }
   $('mPlot').onclick=e=>{const r=$('mPlot').firstChild.getBoundingClientRect();quote(Math.max(0,Math.min(bars.length-1,Math.floor(((e.clientX-r.left)*1200/r.width-60)/width))))}
   quote(bars.length-1)

@@ -29,8 +29,8 @@ function view(key){
   if(playing)exitReplay()
   page=key
   if(!['独立实验','卖出研究','实时模拟','全市场'].includes(key)&&['#market','#focus','#exits','#live'].includes(location.hash))history.replaceState(null,'',location.pathname)
-  document.body.classList.toggle('wideMarket',key==='全市场'||key==='独立实验'||key==='卖出研究'||key==='实时模拟')
-  buttons('views',(data.trial?['交易复盘','独立实验','卖出研究','实时模拟','全市场']:['交易复盘','独立实验','卖出研究','实时模拟','全市场','选股研究','策略对比','综合 G','参数实验','数据核验']).map(k=>[k,k]),page,view)
+  document.body.classList.toggle('wideMarket',key==='历史日线'||key==='全市场'||key==='独立实验'||key==='卖出研究'||key==='实时模拟')
+  buttons('views',(data.trial?['交易复盘','历史日线','独立实验','卖出研究','实时模拟','全市场']:['交易复盘','历史日线','独立实验','卖出研究','实时模拟','全市场','选股研究','策略对比','综合 G','参数实验','数据核验']).map(k=>[k,k]),page,view)
   $('trading').hidden=page!=='交易复盘'
   $('research').hidden=!$('trading').hidden
   if(page==='交易复盘'){requestAnimationFrame(draw);return}
@@ -39,6 +39,7 @@ function view(key){
   if(page==='实时模拟')liveView(box)
   if(page==='卖出研究')exitView(box)
   if(page==='独立实验')focusView(box)
+  if(page==='历史日线')dailyView(box)
   if(page==='全市场')marketView(box)
   if(page==='选股研究')pool(box)
   if(page==='策略对比')compare(box)

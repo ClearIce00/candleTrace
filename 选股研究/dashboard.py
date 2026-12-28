@@ -1,5 +1,6 @@
 """本机复盘服务。默认合成演示，可传入含日线和五分钟表的目录。"""
 import csv
+import os
 import re
 import json
 import random
@@ -225,7 +226,13 @@ class Handler(BaseHTTPRequestHandler):
                 from live_api import response
                 data=response(path)
                 mime="application/json"
+            elif re.fullmatch(r"/daily/(auto|tdx|qq)/[0-9]{6}",path):
+                from daily_cache import read_daily
+                data=json.dumps(read_daily(path[-6:],path.split("/")[2]),ensure_ascii=False,allow_nan=False).encode()
+                mime="application/json"
             elif path=="/market" or re.fullmatch(r"/market/[0-9]{6}",path):
+                if not (ROOT/"全市场"/"统计"/"代码.json.gz").exists():
+                    raise ValueError("全市场策略档案尚未生成。查看下载的真实行情，请切换到「历史日线」。")
                 from market_catalog import status,stock
                 data=(json.dumps(status(),ensure_ascii=False) if path=="/market" else stock(path[-6:])).encode()
                 mime="application/json"
@@ -322,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                 mime={"/":"text/html","/style.css":"text/css","/app.js":"text/javascript","/research.js":"text/javascript","/live.js":"text/javascript","/focus.js":"text/javascript","/market.js":"text/javascript","/lab.js":"text/javascript"}[path]
             else:
                 return self.send_error(404)
-        except (ValueError,KeyError,IndexError,OSError,csv.Error) as exc:
+        except (ValueError,KeyError,IndexError,OSError,csv.Error,ImportError) as exc:
             data=json.dumps({"error":str(exc)},ensure_ascii=False).encode()
             mime="application/json"
         self.send_response(200)
@@ -339,13 +346,13 @@ if __name__=="__main__":
     DEFAULT=not args
     if args:
         SOURCE=Path(args[0])
-    port=8766
+    port=int(os.environ.get("CANDLETRACE_PORT", "8766"))
     with ThreadingHTTPServer(("127.0.0.1",port),Handler) as server:
         url=f"http://127.0.0.1:{port}/"
         print(url,flush=True)
         if "--quiet" not in sys.argv:
             webbrowser.open(url)
-        if DEFAULT and (ROOT/"全市场"/"统计"/"代码.json.gz").exists():
+        if DEFAULT and not os.environ.get("CANDLETRACE_NO_MONITOR") and (ROOT/"全市场"/"统计"/"代码.json.gz").exists():
             from threading import Thread
             def monitor():
                 from live_feed import loop

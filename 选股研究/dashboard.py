@@ -255,6 +255,12 @@ class Handler(BaseHTTPRequestHandler):
                 data=(json.dumps(dates()).encode() if path=='/reports' else
                       archive_path('日报',path.rsplit('/',1)[1]).read_bytes())
                 mime='application/json'
+            elif path=="/caps":
+                from cap_run import DEST
+                local=DEST/'报告.json'
+                source=local if local.exists() else ROOT.parent/'docs'/'cap.json'
+                data=source.read_bytes()
+                mime='application/json'
             elif path=="/center":
                 from center import status
                 data=json.dumps(status(),ensure_ascii=False).encode()

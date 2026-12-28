@@ -173,3 +173,52 @@ function rangeTables(data){
     '<details><summary>'+s.start+' 至 '+s.end+' · '+s.days+' 日 · '+s.stocks+' 只 · '+rows.length+' 组 · 题材 '+s.topics.days+' 日 / '+s.topics.labels+' 条 · 分钟不足 '+s.incomplete+' 股日</summary>'+
     grid('版本 条件 候选 成交 收益 最大回撤 期末持股',rows.map(([k,t,n,c,r,d,h])=>[esc(k),esc(t),n,c,k==='S1-base'&&s.end<'2025-11-28'?'缺字段':pct(r),num(d)+'%',h]))+'</details>').join('')
 }
+
+// 只读取成对复算的报告，不使用实时账户或合并不同策略资金。
+async function capView(box){
+  history.replaceState(null,'','#cap')
+  box.innerHTML='<section><h3>三股限仓对照</h3><p>读取历史实验…</p></section>'
+  try{
+    const data=await getLive('/caps')
+    if(page!=='三股对照')return
+    box.innerHTML='<section><h3>原规则与三股限仓　<select id="capPeriod"></select>　<select id="capFamily"></select>　<select id="capSort"></select></h3>'+
+      '<p>'+data.start+' 至 '+data.end+' · '+data.days+' 个交易日 · 每账户初始 100 万元，资金与持仓跨年延续 · '+data.matched+' 个旧档案已核对</p>'+
+      '<div class="mCards" id="capStats"></div><p>表中按原规则 → 三股上限显示，括号为限仓减原规则。收益、回撤和利用率差值单位为百分点。点击账户查看各年度费用与换手。</p>'+
+      '<div id="capGrid" style="max-height:480px;overflow:auto"></div></section><section id="capDetail"></section>'+
+      '<section><h3>统计口径</h3><p>资金利用率为每日收盘持仓市值占净值比例的算术平均。成本包含佣金、卖出印花税和相对执行柱开盘的模拟滑点，已经计入净收益。成本率为区间总成本除以日均净值。年内回撤从上年末净值开始计算，非年初重新建仓。</p>'+
+      '<p>沪深历史五分钟快照至 2026-12-25。'+(data.end>'2026-12-25'?'12 月 28 日使用本机采样柱，沿用上个交易日收盘候选，未接入模拟资金。':'')+'行业与首板存在代理字段。G-pulse 在沪深历史样本上按有量柱计算上涨家数，原版也保留 3000 家门槛。S4 原本只在成交时限三股，新版满仓时也停止新开仓信号。对照不影响实时账户。</p></section>'
+    const period=$('capPeriod'),family=$('capFamily'),sort=$('capSort')
+    const keys=Object.keys(data.titles)
+    for(const k of ['全期','截至12月25日','2022','2023','2024','2025','2026'])period.add(new Option(k,k))
+    for(const k of ['全部','原始九组',...new Set(keys.map(k=>k.split('-')[0]))])family.add(new Option(k,k))
+    for(const [k,v] of Object.entries({ret:'收益改善',dd:'回撤改善',use:'利用率变化',cost:'成本节省',net:'限仓后收益'}))sort.add(new Option(v,k))
+    const format=(n,d=2)=>n.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d})
+    const pair=(a,b,f,u='',d=2)=>{
+      const diff=b[f]-a[f],sign=diff>0?'+':''
+      return format(a[f],d)+' → '+format(b[f],d)+u+' ('+sign+format(diff,d)+')'
+    }
+    const measures=(a,b)=>[pair(a,b,'ret','%'),pair(a,b,'dd','%'),pair(a,b,'use','%'),pair(a,b,'cost'),pair(a,b,'count','',0),pair(a,b,'peak','',0)]
+    const head='净收益 最大回撤 资金利用率 成本/元 成交笔数 日末最多持股'
+    function detail(k){
+      $('capDetail').innerHTML='<h3>'+esc(k)+'　'+esc(data.titles[k])+'</h3>'+grid('期间 '+head+' 费用/元 滑点/元 双边换手倍 成本率 空仓天数',Object.entries(data.periods).map(([label,rows])=>{
+        const [a,b]=rows[k]
+        return [label,...measures(a,b),pair(a,b,'fees'),pair(a,b,'slip'),pair(a,b,'turn'),pair(a,b,'drag','%'),pair(a,b,'empty','',0)]
+      }))
+    }
+    function update(){
+      const rows=data.periods[period.value]
+      const list=keys.filter(k=>family.value==='全部'||(family.value==='原始九组'?k.endsWith('-base'):k.split('-')[0]===family.value))
+      const diff=(k,f)=>rows[k][1][f]-rows[k][0][f]
+      const rank=k=>sort.value==='net'?rows[k][1].ret:diff(k,sort.value)*(['dd','cost'].includes(sort.value)?-1:1)
+      list.sort((a,b)=>rank(b)-rank(a)||a.localeCompare(b))
+      const n=fn=>list.filter(fn).length
+      const stats=[['对照账户',list.length],['收益提高',n(k=>diff(k,'ret')>0)],['回撤降低',n(k=>diff(k,'dd')<0)],['利用率下降',n(k=>diff(k,'use')<0)],['成本下降',n(k=>diff(k,'cost')<0)],['限仓后盈利',n(k=>rows[k][1].ret>0)]]
+      $('capStats').innerHTML=stats.map(([s,v])=>'<div><small>'+s+'</small><strong>'+v+'</strong></div>').join('')
+      $('capGrid').innerHTML=grid('账户 '+head,list.map(k=>['<button class="accent" data-limit="'+esc(k)+'">'+esc(k)+'</button>',...measures(...rows[k])]))
+      $('capGrid').querySelectorAll('[data-limit]').forEach(b=>b.onclick=()=>{detail(b.dataset.limit);$('capDetail').scrollIntoView({block:'center'})})
+      detail(list[0])
+    }
+    period.onchange=family.onchange=sort.onchange=update
+    update()
+  }catch(e){if(page==='三股对照')box.textContent='未能载入对照报告，请检查本地回测档案。'+e.message}
+}

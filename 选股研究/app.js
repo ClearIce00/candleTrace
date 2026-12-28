@@ -46,6 +46,7 @@ async function run(){
     $('status').textContent=result.replica?'● 已复现':archive?'● 历史代理':result.paper?'●  '+result.paper:lab?'●  实验复盘':trial?'●  覆盖试算 '+strategy:'●  九组回测完成'
     if(result.replica||archive||lab||data.paper)page='交易复盘'
     else if(trial)page='交易复盘'
+    else if(location.hash==='#cap')page='三股对照'
     else if(location.hash==='#report')page='模拟日报'
     else if(location.hash==='#live')page='实时模拟'
     else if(location.hash==='#exits')page='卖出研究'

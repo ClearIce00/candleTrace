@@ -121,6 +121,9 @@ def catch_up():
     for d in load('模拟','交易日'):
         if not path('日报',d).exists() and path('模拟','选股'+d).exists() and path('日结'+d,'账户').exists():
             build(d)
+        if path('日报',d).exists() and not path('周期报告',d).exists():
+            from paper_period import publish
+            publish(d)
 
 
 if __name__=='__main__':

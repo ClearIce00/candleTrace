@@ -245,6 +245,10 @@ class Handler(BaseHTTPRequestHandler):
                 from live_api import response
                 data=response(path)
                 mime="application/json"
+            elif re.fullmatch(r"/periods/\d{4}-\d{2}-\d{2}",path):
+                from market_sync import path as archive_path
+                data=archive_path('周期报告',path.rsplit('/',1)[1]).read_bytes()
+                mime='application/json'
             elif re.fullmatch(r"/reports(?:/\d{4}-\d{2}-\d{2})?",path):
                 from paper_daily import dates
                 from market_sync import path as archive_path

@@ -66,7 +66,7 @@ def run(group,items,market,corp,limits,checkpoint=None):
             cfg=dict(experiments[v][3],audit=True)
             if v=='pulse':cfg['pulse']=pulse
         ledger={}
-        cfg.update(bars=limits,ledger=ledger)
+        cfg.update(bars=limits,ledger=ledger,three_only=live)
         if cfg.get('bear'):cfg['medians']={t['daily'][0]:t.get('median') for t in items}
         key=s+'-'+v
         if checkpoint:

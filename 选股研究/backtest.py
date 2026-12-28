@@ -208,7 +208,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     price=audited_fill(o,h,l,u,b,buy,slip)
                 if buy:
-                    if name=="S4" and len(held)>=3:
+                    if k not in held and (name=="S4" or config.get("three_only")) and len(held)>=3:
                         record("受阻", k, "已达三股上限")
                         del order[k]
                         continue
@@ -348,7 +348,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                       and x["age"]>1 and market[k][i-1][3]<=bar[9]<bar[3] and bar[3]>x["price"]):
                     order[k]=("买","S7","趋势加仓",0)
                     record("信号", k, avg=avg)
-            if allow_buy:
+            if allow_buy and (not config.get("three_only") or len(held)<3):
                 for k,routes in pool.items():
                     if k in held or k in sold or k in order or not vol[k]:
                         continue

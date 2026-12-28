@@ -57,6 +57,40 @@ function pulseBoard(account,watch,x){
 }
 // 报告只读日结快照，盘中净值和未完成柱不混入历史排名。
 let reportTimer,reportRequest=0,reportKey='G-pulse',reportSort='daily'
+function periodPanel(target,data,onSelect){
+  target.innerHTML='<section><h3>周期分析　<select id="spanKind"><option value="week">周报 · '+data.weekName+'</option><option value="month">月报 · '+data.monthName+'</option><option value="rolling">近 20 个交易日</option></select>　<select id="spanPhase"></select>　<select id="spanSort"><option value="ret">收益排名</option><option value="score">评分排名</option><option value="alerts">预警优先</option></select></h3>'+
+    '<p id="spanText"></p><div id="spanTable" style="max-height:410px;overflow:auto"></div><div id="phaseCompare"></div>'+
+    '<details><summary>评分、预警和样本口径</summary><p>评分与预警始终使用截至所选日期的最近 20 个交易日，不随环境过滤改变。20 日齐全且买卖各有 10 笔有效 30 分钟观察后才评分。收益 35 分、回撤 30 分、买卖时机各 10 分、回测偏差 15 分，无历史基准时按其余项目折算。低于 40 分提示复核，不自动停用策略。</p>'+
+    '<p>环境取当日收盘阶段，属于事后归因。收益按对应日期复合，回撤按日末权益计算。走势为成交后价格平均涨幅，括号为有效笔数。卖后正值表示卖出后继续上涨。回测偏差为几何日均收益差（百分点），历史基准未按市场阶段或三股上限重跑。</p>'+
+    '<p>'+data.warnings.map(esc).join(' · ')+'</p></details></section>'
+  const kind=$('spanKind'),phase=$('spanPhase'),sort=$('spanSort')
+  const pctMove=x=>x==null?'—':'<span class="'+tone(x)+'">'+x.toFixed(3)+'%</span>'
+  const move=([v,n])=>v==null?'—':pctMove(v)+'（'+n+'）'
+  const stats=m=>[m.n,pctMove(m.ret),num(m.dd)+'%',m.count,num(m.fees),...m.timing['买'].map(move),...m.timing['卖'].map(move),m.gap==null?'无基准':m.gap.toFixed(4)]
+  const head='天数 收益 回撤 成交 费用 买后15分 买后30分 买至收盘 卖后15分 卖后30分 卖至收盘 偏差'
+  function draw(){
+    const block=data[kind.value],rolling=data.rolling.rows
+    const rows=phase.value?block.phases[phase.value]:block.rows
+    const flags=k=>rolling[k].alerts.filter(x=>!x.endsWith('样本不足'))
+    const value=k=>sort.value==='score'?(rolling[k].score??-1):sort.value==='alerts'?flags(k).length:rows[k].ret
+    const keys=Object.keys(rows).sort((a,b)=>value(b)-value(a)||a.localeCompare(b))
+    $('spanText').textContent=(data.reset&&block.start<=data.reset?data.reset+' 收盘后已清仓，之前的记录按旧持仓规则统计。':'')+block.start+' 至 '+block.end+' · '+keys.length+' 个账户 · 近20日需复核 '+keys.filter(k=>flags(k).length).length+' 个 · 评分和预警按全市场环境汇总。点击账户查看分环境对照。'
+    $('spanTable').innerHTML=grid('账户 滚动评分 风险与失效预警 '+head,keys.map(k=>['<button class="accent" data-span="'+esc(k)+'">'+esc(k)+'</button>',rolling[k].score??'—',esc(rolling[k].alerts.join(' / ')||'未触发'),...stats(rows[k])]))
+    function compare(k){
+      $('phaseCompare').innerHTML='<h3>'+esc(k)+' · 分环境对照</h3>'+grid('收盘阶段 '+head,Object.entries(block.phases).map(([p,t])=>[esc(p),...stats(t[k])]))
+    }
+    compare(reportKey)
+    $('spanTable').querySelectorAll('[data-span]').forEach(b=>b.onclick=()=>{onSelect(b.dataset.span);compare(b.dataset.span);$('phaseCompare').scrollIntoView({block:'center'})})
+    target.compare=compare
+  }
+  kind.onchange=()=>{
+    phase.replaceChildren(new Option('全部环境',''))
+    for(const p of Object.keys(data[kind.value].phases))phase.add(new Option(p,p))
+    draw()
+  }
+  phase.onchange=sort.onchange=draw
+  kind.onchange()
+}
 async function reportView(box,day=''){
   const request=++reportRequest
   const active=()=>page==='模拟日报'&&request===reportRequest
@@ -76,7 +110,7 @@ async function reportView(box,day=''){
     box.innerHTML='<section><h3>模拟交易日报　<select id="reportDay"></select><span class="space"></span><button id="returnLive">实时模拟</button></h3>'+
       '<div class="mCards">'+[['市场阶段',esc(phase)],['末柱涨 / 跌',pulse?pulse[0]+' / '+pulse[1]:'—'],['盈利账户',count(r=>r.daily>0)+' / '+rows.length],['当日成交',count(r=>r.fills.length)],['有持仓账户',count(r=>r.risk.length>0)],['待处理委托',count(r=>r.pending)]].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div>'+
       '<p>独立模拟账户，成交按账户计数。缺失整柱 '+empty+' 根。'+warnings.map(esc).join(' · ')+'</p></section>'+
-      '<section><h3>收益排行榜　<select id="rankSort"><option value="daily">当日收益</option><option value="total">累计收益</option><option value="gap">日均偏差</option></select></h3>'+
+      '<div id="periodPanel"></div><section><h3>收益排行榜　<select id="rankSort"><option value="daily">当日收益</option><option value="total">累计收益</option><option value="gap">日均偏差</option></select></h3>'+
       '<p>点击账户查看明细。日均偏差为模拟几何日均收益减同名回测几何日均收益，单位为百分点。历史与模拟区间不同，短期差值不能证明策略失效。</p>'+
       '<div id="rankList" style="max-height:390px;overflow:auto"></div></section><div id="reportDetail"></div>'
     const picker=$('reportDay')
@@ -91,7 +125,7 @@ async function reportView(box,day=''){
       const list=rows.slice().sort((a,b)=>(b[reportSort]??-Infinity)-(a[reportSort]??-Infinity)||a.key.localeCompare(b.key))
       $('rankList').innerHTML=grid('排名 账户 日收益 日盈亏/元 累计收益 权益/元 最大回撤 成交 费用/元 持仓 模拟日均 回测日均 偏差/百分点',list.map((r,i)=>[
         i+1,'<button class="accent" data-book="'+esc(r.key)+'">'+esc(r.key)+'</button>',rate(r.daily),num(r.profit),rate(r.total),num(r.nav),num(r.dd)+'%',r.fills.length,num(r.fees),r.risk.length,rate(r.mean),rate(r.ref?.[3]),r.gap==null?'无基准':r.gap.toFixed(4)]))
-      $('rankList').querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>{reportKey=b.dataset.book;detail();$('reportDetail').scrollIntoView({block:'start'})})
+      $('rankList').querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>{reportKey=b.dataset.book;detail();$('periodPanel').compare?.(reportKey);$('reportDetail').scrollIntoView({block:'start'})})
     }
     function detail(){
       const r=rows.find(t=>t.key===reportKey)||rows[0]
@@ -120,13 +154,17 @@ async function reportView(box,day=''){
     }
     rank()
     detail()
+    try{
+      const periods=await getLive('/periods/'+report.day)
+      if(active())periodPanel($('periodPanel'),periods,k=>{reportKey=k;detail()})
+    }catch(e){if(active())$('periodPanel').textContent='周期报告待生成 · '+e.message}
   }catch(e){if(active())box.textContent='日报加载失败，稍后自动重试。'+e.message}
   finally{
     if(active()&&!day)reportTimer=setTimeout(async function pollReport(){
       if(!active())return
       try{
         const latest=(await getLive('/reports'))[0]
-        if(active()&&latest&&latest!==$('reportDay')?.value)return reportView(box)
+        if(active()&&latest&&(latest!==$('reportDay')?.value||!$('spanKind')))return reportView(box)
       }catch{}
       if(active())reportTimer=setTimeout(pollReport,60000)
     },60000)
@@ -211,7 +249,8 @@ async function liveView(box){
       pulseBoard(account,watch,x)
       const ready=new Map(account.rows.map(r=>[r[0],r]))
       $('paperNote').textContent=(liveMode==='demo'?'历史演练 · 与盘中资金隔离，右侧收盘候选仍为最新交易日。':'仅本地模拟，信号在柱末确认，下一可执行柱开盘模拟成交。')+(account.rows.length?account.first+' — '+account.last+' · 末日完成 '+account.bars+' 柱':'等待当日首根已完成行情，无模拟成交。')
-      const signals=ready.get(liveKey)?.[6]||[]
+      if(liveMode==='live')$('paperNote').textContent+=account.flat?'　已按收盘净值清空持仓和委托，下一交易日空仓开始，每账户最多 3 只。':'　每账户最多持有 3 只股票。'
+      const signals=account.flat?[]:ready.get(liveKey)?.[6]||[]
       $('paperSignals').innerHTML=signals.length?'<p>'+liveKey+' · 最近操作</p>'+grid('日期 柱末 代码 方向 类型 原因 成交价',signals.map(([d,i,k,side,t,p,kind])=>{
         const n=(i<24?570:660)+5*(i+1)
         return [d,Math.floor(n/60)+':'+String(n%60).padStart(2,'0'),'<button class="accent" data-paper="'+liveKey+'" data-k="'+k+'">'+k+' ↗</button>',side,kind,t,p??'—']

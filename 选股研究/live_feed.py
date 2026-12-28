@@ -109,8 +109,19 @@ def replay(timeline):
     # 旧日结可能没有新实验账户，缺失时从已完成的行情重放。
     if checkpoint and any(not path(checkpoint,s+'-'+v).exists() for s,v in live_accounts):
         checkpoint=None
-    items=[load('模拟','选股'+(timeline[-2] if checkpoint else END))]
-    if checkpoint:timeline=timeline[-1:]
+    # 清仓检查点与历史日结分开，重放时不能重新带入原持仓。
+    reset=get('空仓基准')
+    if reset and reset in timeline:
+        if timeline[-1]==reset:return get_state()
+        if not checkpoint or timeline[-2]==reset:
+            timeline=timeline[timeline.index(reset):]
+            checkpoint='空仓'+reset
+            if not path(checkpoint,'账户').exists():raise ValueError('空仓检查点不完整')
+    prior=END
+    if checkpoint:
+        prior=checkpoint[2:]
+        timeline=timeline[timeline.index(prior)+1:]
+    items=[load('模拟','选股'+prior)]
     market={}
     corp={}
     limits={}

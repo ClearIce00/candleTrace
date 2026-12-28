@@ -11,6 +11,8 @@ def performance(curve,events):
     dates=[str(x[1]) for x in curve]
     ordinal={d:i for i,d in enumerate(dates)}
     for i,e in enumerate(events):
+        if i and events[i-1].get('reset_after'):
+            pos.clear()
         k=e['code']
         if e['kind']=='权益':
             pos[k]['credit']+=e['credit']

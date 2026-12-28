@@ -36,15 +36,15 @@ async function run(){
       const records=await (await fetch('/exits/'+(lab?result.origin.split('/')[1]:key+'-base'))).json()
       if(Array.isArray(records))result.accounts[key].post=new Map(records.map(r=>[r[2],r]))
     }
-    if(archive||lab||result.paper)strategy=Object.keys(result.accounts)[0]
-    $('scope').textContent=archive?result.sw?result.variant+' · 申万一级历史区间，2026-09-30 后沿用末期成分':result.recent?result.variant+' · 近期沪深京覆盖试算 2025.12.26 — 2026.12.25':result.variant+' · 沪深冻结行业代理，名称按当前代码表':result.paper?(result.paper==='模拟回放'?'历史模拟回放 · 2026.10.16 — 10.30':'盘中模拟 · 五分钟快照合成')+'　/　'+result.variant+'　·　模拟资金，不下单':lab?'独立实验　/　'+strategy+'　'+result.variant+'　·　沪深京覆盖试算　·　2025.12.26 — 2026.12.25':trial?'公开数据覆盖试算　/　2025.12.26 — 2026.12.25　·　涨停原因标签仅覆盖部分股票，缺失柱不成交　·　详见全市场页':result.annual?'研究样本　/　2025.12.26 — 2026.12.25　·　期初沪深300 内 C39 行业 46 股　·　行业等权代理题材，非全市场原版　·　模拟撮合':'仅供验证　/　'+(result.custom?'本地导入':'合成演示行情')
+    if(result.replica||archive||lab||result.paper)strategy=Object.keys(result.accounts)[0]
+    $('scope').textContent=result.replica?'沪深真实复现 · 2026 Q3 · 申万行业代理 · '+result.replica:archive?result.sw?result.variant+' · 申万一级历史区间，2026-09-30 后沿用末期成分':result.recent?result.variant+' · 近期沪深京覆盖试算 2025.12.26 — 2026.12.25':result.variant+' · 沪深冻结行业代理，名称按当前代码表':result.paper?(result.paper==='模拟回放'?'历史模拟回放 · 2026.10.16 — 10.30':'盘中模拟 · 五分钟快照合成')+'　/　'+result.variant+'　·　模拟资金，不下单':lab?'独立实验　/　'+strategy+'　'+result.variant+'　·　沪深京覆盖试算　·　2025.12.26 — 2026.12.25':trial?'公开数据覆盖试算　/　2025.12.26 — 2026.12.25　·　涨停原因标签仅覆盖部分股票，缺失柱不成交　·　详见全市场页':result.annual?'研究样本　/　2025.12.26 — 2026.12.25　·　期初沪深300 内 C39 行业 46 股　·　行业等权代理题材，非全市场原版　·　模拟撮合':'仅供验证　/　'+(result.custom?'本地导入':'合成演示行情')
     $('run').textContent=result.annual?'↻　载入结果':'↻　重新回测'
     if(!data||data.origin!==result.origin)period=result.paper?5:result.annual?240:5
     baseData=null
     data=result
     if(data.custom)$('dataset').innerHTML='<option value="test">本地导入行情</option>'
-    $('status').textContent=archive?'● 历史代理':result.paper?'●  '+result.paper:lab?'●  实验复盘':trial?'●  覆盖试算 '+strategy:'●  九组回测完成'
-    if(archive||lab||data.paper)page='交易复盘'
+    $('status').textContent=result.replica?'● 已复现':archive?'● 历史代理':result.paper?'●  '+result.paper:lab?'●  实验复盘':trial?'●  覆盖试算 '+strategy:'●  九组回测完成'
+    if(result.replica||archive||lab||data.paper)page='交易复盘'
     else if(trial)page='交易复盘'
     else if(location.hash==='#live')page='实时模拟'
     else if(location.hash==='#exits')page='卖出研究'
@@ -104,7 +104,7 @@ async function stock(k,id,day){
     $('quote').textContent=k
     chart.textContent='载入 '+k+' 的五分钟行情…'
     try{
-      const quote=await (await fetch((data.origin.startsWith('archive/')&&!data.recent?'/'+data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.paper?data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.trial?'/trial/':'/')+k)).json()
+      const quote=await (await fetch((data.replica?'/replica/':data.origin.startsWith('archive/')&&!data.recent?'/'+data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.paper?data.origin.slice(0,data.origin.lastIndexOf('/')+1):data.trial?'/trial/':'/')+k)).json()
       if(request!==serial)return
       if(quote.error)throw Error(quote.error)
       data.prices[k]=quote

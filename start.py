@@ -21,6 +21,8 @@ def main():
     mode.add_argument('--offline', action='store_true', help='跳过日线下载')
     mode.add_argument('--update', action='store_true', help='只更新日线，失败返回非零状态')
     mode.add_argument('--market', action='store_true', help='只更新沪深京整包')
+    mode.add_argument('--increment', action='store_true', help='更新沪深京收盘分区')
+    mode.add_argument('--reproduce', action='store_true', help='自动准备真实五分钟数据并复现固定季度')
     mode.add_argument('--install', action='store_true', help='安装高级研究可选依赖')
     parser.add_argument('--codes', nargs='+', help='空格分隔的沪深代码')
     parser.add_argument('--start', type=date.fromisoformat, help='起始日，默认近一年')
@@ -29,6 +31,15 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('端口应在 1 至 65535 之间')
+    if args.increment:
+        from increments import update
+        update()
+        return 0
+    if args.reproduce:
+        if not PYTHON.exists() or subprocess.call([PYTHON, '-c', 'import duckdb,numpy,pandas']):
+            subprocess.run([sys.executable, ROOT/'start.py','--install'],check=True)
+        code = subprocess.call([PYTHON,'-u',APP/'reproduce.py'],cwd=APP)
+        return code or subprocess.call([PYTHON,APP/'check_replica.py'],cwd=APP)
     if args.install:
         if not PYTHON.exists():
             venv.create(ENV, with_pip=True)

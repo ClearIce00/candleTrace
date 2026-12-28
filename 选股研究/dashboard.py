@@ -199,6 +199,15 @@ G_PATHS={"/focus/G-"+v for v in gtests}
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
+        if self.path.startswith('/tasks/') and self.headers.get("Origin")==f"http://127.0.0.1:{self.server.server_port}" and self.headers.get("Content-Type")=="application/json" and self.headers.get('Host')==f'127.0.0.1:{self.server.server_port}':
+            from center import start
+            try:
+                start(self.path[7:])
+                self.send_response(202)
+            except (ValueError,OSError):
+                self.send_response(409)
+            self.end_headers()
+            return
         if self.path!="/experiment" or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}" or self.headers.get_content_type()!="application/json":
             return self.send_error(403)
         from experiments import LOCK,execute
@@ -225,6 +234,14 @@ class Handler(BaseHTTPRequestHandler):
             if re.fullmatch(r"/stream(?:/watch|/[0-9]{6})?|/paper/(?:live|demo)(?:/[A-Za-z0-9-]+)?",path):
                 from live_api import response
                 data=response(path)
+                mime="application/json"
+            elif path=="/center":
+                from center import status
+                data=json.dumps(status(),ensure_ascii=False).encode()
+                mime="application/json"
+            elif re.fullmatch(r"/replica/([0-9]{6}|(S[1-8]|G)-[a-z]+)",path):
+                from center import ROOT as store,result
+                data=(store/result()['folder']/(path.split('/')[-1]+'.json.gz')).read_bytes()
                 mime="application/json"
             elif re.fullmatch(r"/daily/(auto|tdx|qq)/[0-9]{6}",path):
                 from daily_cache import read_daily

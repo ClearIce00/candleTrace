@@ -149,7 +149,7 @@ def daily_file(z, code):
     return bars
 
 
-def read_daily(code, source="auto"):
+def read_source(code, source):
     symbol(code)
     path = ROOT / (code+'.json')
     pack = ROOT / 'hsjday.zip'
@@ -167,3 +167,16 @@ def read_daily(code, source="auto"):
     if source == 'tdx' or code.startswith('92'):
         raise ValueError('请在项目根目录运行 py start.py --market')
     raise ValueError('未找到缓存，请在项目根目录运行 py start.py --update --codes '+code)
+
+def read_daily(code, source="auto"):
+    result = read_source(code, source)
+    if source == 'auto':
+        last = result['bars'][-1][0]
+        for p in sorted((ROOT/'逐日').glob('????-??-??.json')):
+            if p.stem > last:
+                row = json.loads(p.read_text(encoding='utf8'))['rows'].get(code)
+                if row:
+                    result['bars'].append([p.stem,*row])
+        if result['bars'][-1][0] != last:
+            result['source'] += ' + 逐日收盘'
+    return result

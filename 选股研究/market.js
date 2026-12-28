@@ -95,3 +95,36 @@ function marketChart({bars,news}){
   const rows=news.map(([d,t,title,url])=>[d,t||'区间外',esc(title),/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/[\d-]+\/\d+\.pdf$/i.test(url)?'<a target="_blank" rel="noopener" class="accent" href="'+url+'">公告原件 ↗</a>':'东财预告'])
   $('mNotes').innerHTML=rows.length?grid('披露日 顺延观察日 公告线索（待核验） 来源',rows):'<p>当前公告索引无匹配记录</p>'
 }
+
+let centerTimer
+async function centerView(box){
+  clearTimeout(centerTimer)
+  const report=await (await fetch('/center')).json()
+  if(page!=='数据中心')return
+  if(report.error){box.textContent=report.error;return}
+  const mb=n=>(n/1048576).toFixed(1)
+  const disable=report.busy?' disabled':''
+  const btn=(id,label)=>'<button class="accent" data-task="'+id+'"'+disable+'>'+label+'</button>'
+  const s=report.stats
+  box.innerHTML='<section><h3>数据管理中心 <span class="space"></span>'+btn('update','更新自选')+btn('increment','更新全市场收盘')+btn('reproduce','一键真实回测')+'</h3>'+
+    '<p>自选缓存 '+report.watch+' 只　·　沪深京整包 '+(report.pack?'已下载':'未下载')+'　·　收盘分区 '+report.days+' 日　·　最新 '+report.latest+'</p>'+
+    '<p>首次全市场更新约 532 MiB。季度复现会安装研究依赖并下载约 1.42 GiB，建议预留 5 GB 空间。固定快照独立于日常收盘更新。</p>'+
+    '<p id="jobStatus">'+(report.busy?'运行中　':report.failed?'上次任务失败，重试可续传　':'最近进度　')+esc(report.progress||'暂无任务')+'</p></section>'+
+    '<section><h3>真实数据分区 <small>文件大小仅表示下载进度，运行时另验 SHA-256</small></h3>'+
+    grid('文件 已下载/MiB 总计/MiB 进度',report.files.map(([k,size,n])=>[esc(k),mb(n),mb(size),'<progress value="'+n+'" max="'+size+'"></progress>']))+'</section>'+
+    (s?'<section><h3>沪深固定季度 · '+s.start+' 至 '+s.end+' <small>'+s.stocks+' 只 · '+s.days+' 日 · '+num(s.bars,0)+' 根五分钟柱 · 有日线无分钟 '+s.missing+' 股日 · 不足48柱 '+(s.incomplete??'待复核')+' 股日 · 缺额 '+(s.badAmount??'待复核')+' 柱</small></h3>'+
+    '<p>申万一级行业代理题材，未回封推断零开板，事件覆盖预增。仅模拟撮合，点击版本查看 K 线和操作逻辑。运行中保留上一次完整结果。</p>'+
+    grid('版本 实验条件 候选人次 成交 收益 最大回撤 期末持股',report.rows.map(([k,title,n,count,ret,dd,held])=>['<button class="accent" data-replica="'+esc(k)+'">'+esc(k)+' ↗</button>',esc(title),n,count,pct(ret),num(dd)+'%',held]))+'</section>':'')
+  for(const b of box.querySelectorAll('[data-task]'))b.onclick=async()=>{
+    const r=await fetch('/tasks/'+b.dataset.task,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    if(!r.ok){$('jobStatus').textContent='启动失败，请检查是否有其他任务正在执行';return}
+    if(page==='数据中心')centerView(box)
+  }
+  for(const b of box.querySelectorAll('[data-replica]'))b.onclick=()=>{
+    const value='replica/'+b.dataset.replica
+    if(!$('dataset').querySelector('[value="'+value+'"]'))$('dataset').add(new Option('真实复现 · '+b.dataset.replica,value))
+    $('dataset').value=value
+    run()
+  }
+  if(report.busy)centerTimer=setTimeout(()=>{if(page==='数据中心')centerView(box)},3000)
+}

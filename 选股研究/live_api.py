@@ -1,7 +1,7 @@
 """本地只读行情和账户查询，来源严格区分。"""
 from live_feed import get,get_state,Tape,session,now
 from market_sync import path,load,dates
-from paper import accounts,TIMES
+from paper import live_accounts as accounts,TIMES
 from functools import lru_cache
 from datetime import datetime
 import re,json
@@ -34,6 +34,8 @@ def snapshot():
     age=(t-datetime.fromisoformat(raw['info']['end'])).total_seconds()
     healthy=active and d==str(t.date()) and age<90 and status['same']>=.95*status['expected'] and status['day']==d
     state='采集中' if healthy else '延迟或尚无当日行情' if active else '休市快照'
+    if not heart or (t-datetime.fromisoformat(heart['time'])).total_seconds()>150:
+        state='监控心跳超时，当前仅展示缓存'
     good=[r for r in q.values() if r[1]==d and r[8]>0]
     return dict(info=raw['info'],state=state,status=status,heartbeat=heart,age=round(age),
                 up=sum(r[3]>r[4] for r in good),down=sum(r[3]<r[4] for r in good),
@@ -43,7 +45,8 @@ def response(url):
     if url=='/stream':data=snapshot()
     elif url=='/stream/watch':
         data=load('模拟','候选')
-        from paper import labels
+        from paper import labels,candidates
+        if len(data['watch'])!=len(accounts):data['watch']=candidates(load('模拟','选股'+data['day']))
         data['versions']=labels
         preview=get('预选')
         if preview and preview['day']==str(now().date()) and preview['day']>data['day']:data['preview']=preview

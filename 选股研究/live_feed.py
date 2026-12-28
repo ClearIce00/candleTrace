@@ -2,7 +2,7 @@
 from live_quotes import scan,now,write,load,path,TZ
 from datetime import datetime,timedelta
 from market_sync import END
-from paper import run,TIMES,seed,accounts
+from paper import run,TIMES,seed,live_accounts
 from collections import defaultdict
 from statistics import fmean
 from functools import lru_cache
@@ -107,7 +107,7 @@ def replay(timeline):
     # 从只增不改的已完成柱恢复，重启不会重复成交。
     checkpoint='日结'+timeline[-2] if len(timeline)>1 and path('日结'+timeline[-2],'账户').exists() else None
     # 旧日结可能没有新实验账户，缺失时从已完成的行情重放。
-    if checkpoint and any(not path(checkpoint,s+'-'+v).exists() for s,v in accounts):
+    if checkpoint and any(not path(checkpoint,s+'-'+v).exists() for s,v in live_accounts):
         checkpoint=None
     items=[load('模拟','选股'+(timeline[-2] if checkpoint else END))]
     if checkpoint:timeline=timeline[-1:]
@@ -195,6 +195,14 @@ def get_state():
     return load('盘中模拟','账户') if path('盘中模拟','账户').exists() else None
 
 def loop():
+    # 多个页面服务共享同一账本，只有一个进程负责写入。
+    import socket
+    guard=socket.socket()
+    try:
+        guard.bind(('127.0.0.1',18773))
+    except OSError:
+        guard.close()
+        return
     if not path('模拟','候选').exists():seed()
     if not path('模拟','预热').exists():
         from market_screen import screen
@@ -220,6 +228,13 @@ def loop():
         except Exception as e:
             traceback.print_exc()
             msg='采集或模拟异常，重试中 '+str(e)[:100]
+        if first or not session(t) or t.hour>=15:
+            try:
+                from paper_daily import catch_up
+                catch_up()
+            except Exception as exc:
+                traceback.print_exc()
+                msg+=' · 日报待重试 '+str(exc)[:90]
         write('模拟','心跳',dict(time=now().isoformat(timespec='seconds'),message=msg))
         time.sleep(15 if session(now()) else 45)
 if __name__=='__main__':loop()

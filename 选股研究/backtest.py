@@ -188,6 +188,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
         if not 1<=limit<=48:raise ValueError("已完成柱数非法")
         for i,time in enumerate(TIMES[:limit]):
             # 仅用当前开盘和上一根已完成的信息。无成交的柱不撮合。
+            allow_buy=not blocked and ('pulse' not in config or config['pulse'][str(d),i][3])
             def exposure():
                 return sum(market[k][i][0]*x["qty"] for k,x in held.items())
             for k in sorted(order, key=lambda k: order[k][0]=="买"):
@@ -342,12 +343,12 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 if why:
                     order[k]=("卖",x["s"],why,0)
                     record("信号", k, avg=avg, phase=phase)
-                elif (x["s"]=="S7" and not x.get("extension") and not blocked and not x["added"] and i<46 and i>0
+                elif (x["s"]=="S7" and not x.get("extension") and allow_buy and not x["added"] and i<46 and i>0
                       and (name!="G" or (bar[3]>=avg and bar[11]>=0))
                       and x["age"]>1 and market[k][i-1][3]<=bar[9]<bar[3] and bar[3]>x["price"]):
                     order[k]=("买","S7","趋势加仓",0)
                     record("信号", k, avg=avg)
-            if not blocked:
+            if allow_buy:
                 for k,routes in pool.items():
                     if k in held or k in sold or k in order or not vol[k]:
                         continue

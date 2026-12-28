@@ -9,6 +9,16 @@ from paper import *
 from datetime import datetime,timedelta
 from live_feed import fresh
 
+def check_gate():
+    rise=[0,0,0,11,0,0,10]
+    book=dict.fromkeys(range(2999),rise)
+    assert not opening_gate(book,3000)[3]
+    book[2999]=rise
+    assert opening_gate(book,3000)[3]
+    assert not opening_gate(book,4000)[3]
+    print('大盘门槛与缺报保护通过')
+
+
 def check_sampling():
     # 使用上个交易日的真实累计快照验证增量和断线；测试时间只在内存重标。
     q=load('模拟','快照')['quotes']
@@ -109,6 +119,7 @@ def check_resume():
             for k in ('accounts','ledger'):assert a[k]==b[k],(key,k)
         print('跨日接续与连续回放全部组逐笔一致')
 if __name__=='__main__':
+    check_gate()
     check_sampling()
     check_roll()
     check_tape()

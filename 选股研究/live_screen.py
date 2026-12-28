@@ -18,7 +18,8 @@ def disclosures(kind,filt):
         params=dict(reportName=kind,columns='ALL',pageSize=200,pageNumber=page,sortColumns='SECURITY_CODE,REPORT_DATE',sortTypes='1,1',source='WEB',client='WEB',filter=filt)
         x=query('https://datacenter-web.eastmoney.com/api/data/v1/get?'+urlencode(params))
         if x.get('code')==9201:return []
-        result=x['result']
+        result=x.get('result')
+        if not result:raise ValueError(str(x.get('message') or '公告接口未返回有效数据')[:60])
         rows.extend(result['data'])
         if page>=result['pages']:
             if len(rows)!=result['count']:raise ValueError('公告分页不完整')

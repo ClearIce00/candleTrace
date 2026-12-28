@@ -1,15 +1,15 @@
 // 实时账户与历史演练完全分开，不提供任何交易接口。
-let usePreview=false,liveMode='live',liveKey='G-base',liveCode='600000',liveTimer,liveRequest=0
+let usePreview=false,liveMode='live',liveKey='G-pulse',liveCode='600000',liveTimer,liveRequest=0
 async function getLive(url){
   const r=await (await fetch(url)).json()
   if(r.error)throw Error(r.error)
   return r
 }
-function paperLink(key,k){
+function paperLink(key,k,eventId){
   const id='paper/'+liveMode+'/'+key
   if(!$('dataset').querySelector('[value="'+id+'"]'))$('dataset').add(new Option((liveMode==='live'?'盘中模拟 ':'历史演练 ')+key,id))
   $('dataset').value=id
-  if(k)focusTarget=[k,null]
+  if(k)focusTarget=[k,eventId==null?null:Number(eventId)]
   run()
 }
 function candleSvg(list){
@@ -29,16 +29,130 @@ function candleSvg(list){
   })
   return '<svg viewBox="0 0 890 230" width="100%" fill="#92a8bc" font-size="11">'+body+'</svg>'
 }
+let noticeKey='',lastSignals=new Set(),lastPicks=new Set()
+function pulseBoard(account,watch,x){
+  const key=liveKey
+  const rows=(account.signals||[]).filter(r=>r[1]===key)
+  const time=i=>{const m=(i<24?570:660)+5*(i+1);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')}
+  const p=account.pulse
+  const same=account.last===x.info.day
+  const active=x.state==='采集中'&&same&&liveMode==='live'
+  const picks=watch.preview?.watch?.[key]||[]
+  const title=liveMode==='demo'?'历史演练不发提醒':(account.last||'等待开盘')+' · '+key+' · 买入信号 '+rows.filter(r=>r[3]==='买').length+' · 卖出信号 '+rows.filter(r=>r[3]==='卖').length
+  $('signalTitle').textContent=title
+  $('gate').textContent=liveMode==='demo'?'':(p&&same?'末根完成柱 '+time(account.bars-1)+'　上涨 '+p[0]+' / 下跌 '+p[1]+' / 有效 '+p[2]+'　G-pulse '+(p[3]?'允许买入':'暂停买入'):'等待当日已完成行情')+'。仅 G-pulse 要求有效覆盖至少 95% 且上涨 ≥ 3000 家，卖出独立判断。'
+  $('signalList').innerHTML=liveMode==='demo'?'':grid('确认时间 操作 股票 路线 触发原因',rows.map(([i,v,k,side,cause,route,id])=>[time(i),side==='买'?'买入':'卖出','<button class="accent" data-paper="'+v+'" data-event="'+id+'" data-k="'+k+'">'+k+' '+esc(x.quotes[k]?.[0]||'')+'</button>',esc(route),esc(cause)]))
+  const id=key+liveMode
+  const ids=rows.map(r=>account.last+JSON.stringify(r))
+  if(active&&noticeKey===id&&localStorage.getItem('pulseNotify')==='1'&&window.Notification?.permission==='granted'){
+    const added=rows.filter((r,i)=>r[0]===account.bars-1&&!lastSignals.has(ids[i])).map(r=>r[3]+' '+r[2])
+    const found=picks.filter(r=>!lastPicks.has(r[2])).map(r=>'预选 '+r[2])
+    const messages=added.concat(found)
+    if(messages.length)new Notification('烛迹 · 模拟 '+key+' · '+messages.length+' 条',{body:messages.slice(0,6).join('　'),tag:'candle-'+key})
+  }
+  noticeKey=id
+  if(active||!same)lastSignals=new Set(ids)
+  if(active&&watch.preview?.watch)lastPicks=new Set(picks.map(r=>r[2]))
+  if(!same)lastPicks.clear()
+}
+// 报告只读日结快照，盘中净值和未完成柱不混入历史排名。
+let reportTimer,reportRequest=0,reportKey='G-pulse',reportSort='daily'
+async function reportView(box,day=''){
+  const request=++reportRequest
+  const active=()=>page==='模拟日报'&&request===reportRequest
+  clearTimeout(reportTimer)
+  history.replaceState(null,'','#report')
+  try{
+    const dates=await getLive('/reports')
+    if(!active())return
+    if(!dates.length){box.textContent='等待首个完整日结与收盘候选，页面会自动检查。';return}
+    const report=await getLive('/reports/'+(day||dates[0]))
+    if(!active())return
+    const {rows,pulse,phase,warnings,empty}=report
+    const count=f=>rows.reduce((n,r)=>n+f(r),0)
+    const rate=n=>n==null?'—':'<span class="'+tone(n)+'">'+n.toFixed(3)+'%</span>'
+    const clock=t=>t.slice(0,2)+':'+t.slice(2)
+    const node=(k,i)=>'<button class="accent" data-node="'+i+'" data-code="'+k+'">'+k+' ↗</button>'
+    box.innerHTML='<section><h3>模拟交易日报　<select id="reportDay"></select><span class="space"></span><button id="returnLive">实时模拟</button></h3>'+
+      '<div class="mCards">'+[['市场阶段',esc(phase)],['末柱涨 / 跌',pulse?pulse[0]+' / '+pulse[1]:'—'],['盈利账户',count(r=>r.daily>0)+' / '+rows.length],['当日成交',count(r=>r.fills.length)],['有持仓账户',count(r=>r.risk.length>0)],['待处理委托',count(r=>r.pending)]].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div>'+
+      '<p>独立模拟账户，成交按账户计数。缺失整柱 '+empty+' 根。'+warnings.map(esc).join(' · ')+'</p></section>'+
+      '<section><h3>收益排行榜　<select id="rankSort"><option value="daily">当日收益</option><option value="total">累计收益</option><option value="gap">日均偏差</option></select></h3>'+
+      '<p>点击账户查看明细。日均偏差为模拟几何日均收益减同名回测几何日均收益，单位为百分点。历史与模拟区间不同，短期差值不能证明策略失效。</p>'+
+      '<div id="rankList" style="max-height:390px;overflow:auto"></div></section><div id="reportDetail"></div>'
+    const picker=$('reportDay')
+    for(const d of dates)picker.add(new Option(d,d))
+    picker.value=report.day
+    picker.onchange=()=>reportView(box,picker.value===dates[0]?'':picker.value)
+    $('returnLive').onclick=()=>view('实时模拟')
+    const order=$('rankSort')
+    order.value=reportSort
+    order.onchange=()=>{reportSort=order.value;rank()}
+    function rank(){
+      const list=rows.slice().sort((a,b)=>(b[reportSort]??-Infinity)-(a[reportSort]??-Infinity)||a.key.localeCompare(b.key))
+      $('rankList').innerHTML=grid('排名 账户 日收益 日盈亏/元 累计收益 权益/元 最大回撤 成交 费用/元 持仓 模拟日均 回测日均 偏差/百分点',list.map((r,i)=>[
+        i+1,'<button class="accent" data-book="'+esc(r.key)+'">'+esc(r.key)+'</button>',rate(r.daily),num(r.profit),rate(r.total),num(r.nav),num(r.dd)+'%',r.fills.length,num(r.fees),r.risk.length,rate(r.mean),rate(r.ref?.[3]),r.gap==null?'无基准':r.gap.toFixed(4)]))
+      $('rankList').querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>{reportKey=b.dataset.book;detail();$('reportDetail').scrollIntoView({block:'start'})})
+    }
+    function detail(){
+      const r=rows.find(t=>t.key===reportKey)||rows[0]
+      const picks=items=>grid('排名 股票 选股依据',items.map(([,n,k,note])=>[n,k,esc(note)]))
+      const panel=$('reportDetail')
+      const meanMove=values=>{
+        const valid=values.filter(v=>v!=null)
+        return valid.length?rate(valid.reduce((a,b)=>a+b,0)/valid.length)+'（'+valid.length+'）':'—'
+      }
+      const moves=['买','卖'].map(side=>{
+        const trades=r.fills.filter(f=>f[3]===side)
+        return [side==='买'?'买后':'卖后',...[5,6,7].map(i=>meanMove(trades.map(f=>f[i]))),meanMove(r.follow.filter(f=>f[2]===side).map(f=>f[4]))]
+      })
+      panel.innerHTML='<section><h3>'+esc(r.key)+' · 账户明细</h3><p>模拟 '+r.days+' 日　可用现金 '+num(r.cash)+' 元　暂停开仓 '+r.pause+' 天　待处理 '+r.pending+' 笔</p>'+
+        '<p>'+(r.ref?'2022 年至 2026-12-25 回测 '+r.ref[2]+' 日　累计 '+rate(r.ref[0])+'　最大回撤 '+num(r.ref[1])+'%':'缺少同名历史回测，不替用其他账户。')+'</p>'+
+        '<details><summary>当日监控 '+r.watch.length+' 只 · 来自 '+report.prior+'</summary>'+picks(r.watch)+'</details>'+
+        '<details><summary>今日收盘选股 '+r.picks.length+' 只 · 下一交易日使用</summary>'+picks(r.picks)+'</details></section>'+
+        '<section><h3>持仓风险</h3>'+grid('代码 股数 成本 估值 浮盈亏 仓位 成本止损参考 状态',r.risk.map(([k,q,c,m,g,w,s,f])=>[k,q,num(c),num(m),rate(g),num(w)+'%',num(s),esc(f)||'—']))+'</section>'+
+        '<section><h3>当日操作 · 点击代码回看 K 线</h3><p>时间为五分钟柱末。成交按执行柱开盘模拟，信号和受阻记录未计入成交。</p><div style="max-height:360px;overflow:auto">'+
+        grid('柱末 股票 方向 类型 原因 成交价 股数 说明',r.records.map(([i,t,k,s,h,c,p,q,n])=>[clock(t),node(k,i),s,h,esc(c),p??'—',q??'—',esc(n)]))+'</div></section>'+
+        '<section><h3>成交后走势</h3><p>按股票价格相对成交价计算，卖后上涨表示卖出后继续走高。按交易分钟计算，跨收盘或缺报留空，次日除权不作比较。</p>'+
+        grid('均值（有效笔数） 15分钟 30分钟 当日收盘 昨日成交至今日收盘',moves)+
+        grid('执行柱末 股票 方向 成交价 15分钟 30分钟 当日收盘',r.fills.map(([i,t,k,s,p,a,b,c])=>[clock(t),node(k,i),s,p,rate(a),rate(b),rate(c)]))+
+        '<h3>上一交易日成交跟踪 · '+report.prior+'</h3>'+grid('执行柱末 股票 方向 成交价 至今日收盘',r.follow.map(([t,k,s,p,c])=>[clock(t),k,s,p,rate(c)]))+'</section>'
+      panel.querySelectorAll('[data-node]').forEach(b=>b.onclick=()=>{liveMode='live';paperLink(r.key,b.dataset.code,b.dataset.node)})
+    }
+    rank()
+    detail()
+  }catch(e){if(active())box.textContent='日报加载失败，稍后自动重试。'+e.message}
+  finally{
+    if(active()&&!day)reportTimer=setTimeout(async function pollReport(){
+      if(!active())return
+      try{
+        const latest=(await getLive('/reports'))[0]
+        if(active()&&latest&&latest!==$('reportDay')?.value)return reportView(box)
+      }catch{}
+      if(active())reportTimer=setTimeout(pollReport,60000)
+    },60000)
+  }
+}
+
 async function liveView(box){
   history.replaceState(null,'','#live')
   const request=++liveRequest
   clearTimeout(liveTimer)
   const active=()=>page==='实时模拟'&&request===liveRequest
   box.innerHTML='<section><h3>沪深京 · 行情监控 <small id="feedState">连接中</small><span class="space"></span><button id="poll">刷新行情</button></h3><div class="mCards" id="pulse"></div><p id="feedNote"></p></section>'+
+  '<section><h3>盘中信号　<small id="signalTitle"></small><span class="space"></span><button id="notifyLive"></button></h3><p id="gate"></p><p>跟随下方策略选择，点击股票复盘。信号不代表成交，桌面提醒需保持本页打开。预选不下单。</p><div id="signalList" style="max-height:260px;overflow:auto"></div></section>'+
   '<div class="liveSplit"><section><h3>行情 <input id="ticker" list="quoteList" placeholder="输入名称或六位代码"><datalist id="quoteList"></datalist><button id="findLive">查询</button><span id="priceNow"></span></h3><div id="liveChart"></div><p id="tickerNote"></p></section>'+
   '<section><h3><select id="pickMode"><option value="close">收盘名单</option><option value="preview">盘中预选</option></select><select id="watchKey"></select><span id="pickCount"></span></h3><div id="livePicks"></div><p id="poolNote"></p></section></div>'+
   '<section><h3>模拟账本　<small>每账户 100 万元起始 · 无实盘接口</small><span class="space"></span><div id="paperModes"></div></h3><p id="paperNote"></p><div id="paperPositions"></div><div id="paperSignals"></div><div id="paperTable"></div></section>'+
   '<section><h3>数据说明</h3><p>腾讯公开快照，按本地历史代码表扫描，新增及退市变更可能遗漏。时间按北京时间，成交量由手换算股。交易时段约每 15 秒采样，未满五分钟不生成信号。高低价来自采样，可能漏掉瞬时波动，断档、无成交或过期报价不补成交。行业沿用 2026-12-01 主行业快照，涨停原因代替部分历史题材，订单版只覆盖已核验单例，实时产业价格缺失。账户按已完成柱计值。</p></section>'
+  const notify=$('notifyLive')
+  const label=()=>notify.textContent=localStorage.getItem('pulseNotify')==='1'?'关闭桌面提醒':'开启桌面提醒'
+  label()
+  notify.onclick=async()=>{
+    if(localStorage.getItem('pulseNotify')==='1')localStorage.removeItem('pulseNotify')
+    else if(window.Notification&&await Notification.requestPermission()==='granted')localStorage.setItem('pulseNotify','1')
+    else {notify.textContent='浏览器未授权，仍显示页面信号';return}
+    label()
+  }
   $('poll').onclick=()=>liveView(box)
   let watch=await getLive('/stream/watch').catch(()=>null)
   if(!active())return
@@ -80,7 +194,7 @@ async function liveView(box){
     try{
       const [x,account]=await Promise.all([getLive('/stream'),getLive('/paper/'+liveMode)])
       if(!active())return
-      if(watch.day!==x.info.day&&x.info.day)watch=await getLive('/stream/watch')
+      watch=await getLive('/stream/watch')
       if(!active())return
       quotes=x.quotes
       const a=x.info
@@ -94,6 +208,7 @@ async function liveView(box){
       $('livePicks').innerHTML=grid('排名 股票 最新价 选股依据',selected.map(([s,r,k,n])=>[r,'<button class="accent" data-tick="'+k+'">'+k+' '+esc(quotes[k]?.[0]||'')+'</button>',quotes[k]?.[3]??'—',esc(n)]))
       $('livePicks').querySelectorAll('[data-tick]').forEach(b=>b.onclick=()=>{liveCode=b.dataset.tick;chartNow()})
       $('poolNote').textContent=cur&&!cur.error?cur.day+(usePreview?' '+cur.stamp+' · 未收盘，仅预览，不触发交易。':' 收盘 · 下一交易日监控，空池不补股。')+cur.phase+' '+(cur.warnings||[]).join(' '):cur?.error||'休市或预选尚未完成。盘中约每 90 秒重算，收盘后以正式名单为准。'
+      pulseBoard(account,watch,x)
       const ready=new Map(account.rows.map(r=>[r[0],r]))
       $('paperNote').textContent=(liveMode==='demo'?'历史演练 · 与盘中资金隔离，右侧收盘候选仍为最新交易日。':'仅本地模拟，信号在柱末确认，下一可执行柱开盘模拟成交。')+(account.rows.length?account.first+' — '+account.last+' · 末日完成 '+account.bars+' 柱':'等待当日首根已完成行情，无模拟成交。')
       const signals=ready.get(liveKey)?.[6]||[]
@@ -101,12 +216,15 @@ async function liveView(box){
         const n=(i<24?570:660)+5*(i+1)
         return [d,Math.floor(n/60)+':'+String(n%60).padStart(2,'0'),'<button class="accent" data-paper="'+liveKey+'" data-k="'+k+'">'+k+' ↗</button>',side,kind,t,p??'—']
       })):''
-      $('paperTable').innerHTML=grid('模拟账户 版本 监控数 权益 收益 回撤 现金 持股 成交 待处理 节点',Object.entries(watch.watch).map(([k,p])=>{
+      const change=k=>account.changes?.[k]??(account.first===account.last?ready.get(k)?.[3][2]:null)
+      const ranking=Object.entries(watch.watch).filter(([k])=>liveMode==='live'||ready.has(k))
+      ranking.sort(([a],[b])=>(change(b)??-Infinity)-(change(a)??-Infinity)||a.localeCompare(b))
+      $('paperTable').innerHTML=grid('日排名 模拟账户 版本 监控数 权益 当日收益 累计收益 回撤 现金 持股 成交 待处理 节点',ranking.map(([k,p],i)=>{
         const row=ready.get(k),v=row?.[3],c=row?.[4]
-        return ['<button class="accent" data-key="'+k+'">'+k+'</button>',esc(row?.[1]||watch.versions[k.split('-')[1]]),row?.[2]??p.length,num(c?.[2]??1e6),pct(v?.[2]??0),num(v?.[3]??0)+'%',num(c?.[3]??1e6),v?.[4]??0,v?.[1]??0,row?.[5]??0,row&&(v[1]||row[6].length)?'<button class="accent" data-paper="'+k+'">复盘 ↗</button>':'等待信号']
+        return [change(k)==null?'—':i+1,'<button class="accent" data-key="'+k+'">'+k+'</button>',esc(row?.[1]||watch.versions[k.split('-')[1]]),row?.[2]??p.length,num(c?.[2]??1e6),change(k)==null?'—':pct(change(k)),pct(v?.[2]??0),num(v?.[3]??0)+'%',num(c?.[3]??1e6),v?.[4]??0,v?.[1]??0,row?.[5]??0,row&&(v[1]||row[6].length)?'<button class="accent" data-paper="'+k+'">复盘 ↗</button>':'等待信号']
       }))
       box.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>{liveKey=b.dataset.key;liveView(box)})
-      box.querySelectorAll('[data-paper]').forEach(b=>b.onclick=()=>paperLink(b.dataset.paper,b.dataset.k))
+      box.querySelectorAll('[data-paper]').forEach(b=>b.onclick=()=>paperLink(b.dataset.paper,b.dataset.k,b.dataset.event))
       $('paperPositions').innerHTML=''
       if(ready.has(liveKey)){
         const book=await getLive('/paper/'+liveMode+'/'+liveKey)

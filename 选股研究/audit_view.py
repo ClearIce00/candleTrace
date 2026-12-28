@@ -31,6 +31,14 @@ def payload(key,version):
     item.pop('next_day',None)
     acc=next(iter(item['accounts'].values()))
     item['prices']={k:dict(lazy=True) for k in acc['pool']}
+    if key=='final2026':
+        for event in acc['events']:
+            entry=event.get('entry')
+            if entry:
+                event['checks'].extend([
+                    ['信号柱均价偏离',str(entry['premium'])+'%'],
+                    ['两柱行业相对领涨','符合' if entry['leading'] else '不符合'],
+                    ['三柱承接','符合' if entry['support'] else '不符合']])
     item['audit']=key
     return gzip.compress(json.dumps(item,ensure_ascii=False,separators=(',',':')).encode(),compresslevel=1)
 
@@ -49,7 +57,7 @@ def chart(key,code):
         return proc.stdout
     last=int(key[-4:])
     start=last if key.startswith(('reset','extend')) else 2022
-    source=ROOT/'新增' if key.startswith(('latest','extend')) else ROOT
+    source=ROOT/'新增' if key.startswith(('latest','extend','final')) else ROOT
     files=[str(ROOT/f'5min_clean/year={y}/part-0.parquet') for y in range(start,last+1)]
     result={}
     with duckdb.connect(config={'threads':2,'memory_limit':'512MB'}) as db:

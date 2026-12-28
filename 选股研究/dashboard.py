@@ -164,6 +164,13 @@ def evaluate(daily,market,actions=None,rules=RULE,slip=.001,using=ALL,config=Non
         def trace(**e):
             k,d,i=e["code"],e["day"],e["index"]
             seq=market[d][k]
+            if config and config.get('diagnose') and e['kind']=='信号' and e['side']=='买' and e['cause']=='首次确认':
+                from quality import support, strength
+                from math import isfinite
+                args=(d,k,i,seq,e['avg'])
+                e['entry']=dict(support=bool(support(*args)),leading=bool(strength(*args)),
+                                industry=float(seq[i][11]) if isfinite(seq[i][11]) else None,
+                                premium=round(100*(seq[i][3]/e['avg']-1),3))
             e["at"]=seq[i][3 if e["kind"] in ("信号","续持") else 0]
             if e["kind"] in ("信号","权益"):
                 if e["kind"]=="信号":signals[k]=len(events)
@@ -242,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 from center import status
                 data=json.dumps(status(),ensure_ascii=False).encode()
                 mime="application/json"
-            elif re.fullmatch(r"/audit/((carry|reset)202[2-6]|(latest|extend)2026)/([0-9]{6}|(S[1-8]|G)-[a-z]+)",path):
+            elif re.fullmatch(r"/audit/((carry|reset)202[2-6]|(latest|extend|final)2026)/([0-9]{6}|(S[1-8]|G)-[a-z]+)",path):
                 from audit_view import chart,payload
                 _,_,key,ident=path.split('/')
                 data=chart(key,ident) if ident.isdigit() else payload(key,ident)

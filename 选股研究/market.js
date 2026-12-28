@@ -97,6 +97,22 @@ function marketChart({bars,news}){
 }
 
 let centerTimer
+function qualityPanel(q,btn){
+  const head='<section><h3>策略有效性 · P0.7 <span class="space"></span>'+btn('quality','运行 16 组对照')+'</h3>'
+  if(!q)return head+'<p>首次运行需准备沪深五分钟分区。按年度保存进度，完成后可查看买卖节点。</p></section>'
+  const fmt=n=>n==null?'—':n.toFixed(2)
+  const link=k=>'<button class="accent" data-audit="final2026/'+esc(k)+'">'+esc(k)+'</button>'
+  const base=Object.fromEntries(q.rows.map(r=>[r[0],r[2]]))
+  return head+'<p>2022 至 2026-12-25 · '+q.days+' 日连续资金和持仓 · 点击账户查看交易与 K 线。收益差相对本组原版，换手为双边金额除以日均净值。行业为代理，末期成分沿用，非实时题材。</p>'+
+    grid('账户 条件 净收益% 差/百分点 回撤% 成交 换手倍数 费用/万 滑点/万 胜率% 盈亏比 当日触发亏损/平仓',
+      q.rows.map(([k,t,r,d,n,u,f,l,w,p,a,b])=>[link(k),esc(t),fmt(r),fmt(r-base[k.split('-')[0]+'-base']),fmt(d),n,fmt(u),fmt(f),fmt(l),fmt(w),fmt(p),a+'/'+b]))+
+    '<details><summary>首次买入当天触发卖出 · 信号特征与原因</summary><p>按首次卖出信号分组，盈亏取最终平仓结果。特征仅取首次买入信号柱，均价偏离为收盘相对当日均价。</p>'+
+    grid('账户 分组 笔数 净损益/万 平均收益% 均价偏离% 领涨率% 承接率% 主要原因',q.groups.map(([k,g,n,a,b,c,d,e,h])=>[link(k),esc(g),n,...[a,b,c,d,e].map(fmt),esc(h)]))+'</details>'+
+    '<details><summary>分年度净收益 / 年内回撤（%）</summary>'+
+    grid('账户 2022 2023 2024 2025 2026',Object.entries(q.years).map(([k,y])=>[link(k),...Object.values(y).map(([r,d])=>fmt(r)+' / '+fmt(d))]))+'</details>'+
+    '<details><summary>滚动样本外 · 前两年评分，下一年检验</summary><p>训练期每年成交至少 10 次，按年收益减年内回撤的均值选取。各账户连续运行，不模拟换仓。已观察历史上的回放仍有选择偏差。</p>'+
+    grid('测试年 账户 训练分 入选 测试收益% 回撤% 成交 较原版/百分点',q.folds.map(([y,k,s,p,r,d,n,g])=>[y,link(k),fmt(s),p?'入选':'',fmt(r),fmt(d),n,fmt(g)]))+'</details></section>'
+}
 async function centerView(box){
   clearTimeout(centerTimer)
   const report=await (await fetch('/center')).json()
@@ -110,6 +126,7 @@ async function centerView(box){
     '<p>自选缓存 '+report.watch+' 只　·　沪深京整包 '+(report.pack?'已下载':'未下载')+'　·　收盘分区 '+report.days+' 日　·　最新 '+report.latest+'</p>'+
     '<p>首次全市场更新约 532 MiB。季度复现会安装研究依赖并下载约 1.42 GiB，建议预留 5 GB 空间。固定快照独立于日常收盘更新。</p>'+
     '<p id="jobStatus">'+(report.busy?'运行中　':report.failed?'上次任务失败，重试可续传　':'最近进度　')+esc(report.progress||'暂无任务')+'</p></section>'+
+    qualityPanel(report.quality,btn)+
     '<section><h3>撮合审计与跨年复盘 <span class="space"></span>'+btn('audit','运行完整审计')+'</h3>'+
     '<p>独立年度重置资金，连续账户从 2022 年累计至所选年末。同口径截至 12 月 18 日，续算至 12 月 25 日。缺回封字段时采用五分钟封稳代理，无法核实柱内开板。点击账户查看成交与 K 线。</p>'+
     (report.audit||[]).map(({key,rows,boards:b,end})=>'<details><summary>'+end+(!key.startsWith('reset')&&!key.startsWith('extend')?' · 连续累计':' · 独立年度')+' · '+rows.length+' 组'+(b.inferred==null?'':' · 当年封稳代理 '+b.inferred+' 条')+'</summary>'+

@@ -205,12 +205,20 @@ def run(window=None,mode=None,prior=None):
     jobs += [('G',k,t) for k,t in {**gtests,**sw,**cycle}.items()]
     jobs += [(s,k,t) for s in ('G','S7','S8') for k,t in holds.items()]
     jobs.append(('S8','order',variants['order']))
+    experiments={}
+    if mode in ('study','final'):
+        from quality import plans
+        experiments={(s,v):(gate,cfg) for s,v,_,gate,cfg in plans()}
+        jobs=[(s,v,title) for s,v,title,_,_ in plans()]
     for s,v,title in jobs:
         if v=='base':
             m.__getitem__.cache_clear()
         key = s+'-'+v
         cfg = dict(configs.get(v,{}))
         gate = v
+        if experiments:
+            gate,options=experiments[s,v]
+            cfg=dict(options,diagnose=True)
         if v in sw or v in cycle:
             gate = 'sizeclimate'
             cfg = dict(configs[gate],**(setup(v,periods) if v in cycle else dict(entry_check=check)))

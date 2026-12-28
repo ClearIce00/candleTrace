@@ -363,6 +363,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     # G 在同一根柱只选一个已触发的主策略，成交后不换退出规则。
                     for s in routes:
+                        if s in config.get("exclude",()):
+                            continue
                         if signal(s,i,seq,avg):
                             if s=='S6' and config.get('entry_check') and not config['entry_check'](str(d),k,i,seq,avg):
                                 continue

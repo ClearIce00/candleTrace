@@ -14,7 +14,7 @@ log = ROOT/'进度.log'
 
 def start(job, dates=()):
     global process
-    if job not in ('increment','update','reproduce','years','daily','audit'):
+    if job not in ('increment','update','reproduce','years','daily','audit','quality'):
         raise ValueError('未知任务')
     extra=[]
     if dates:
@@ -52,7 +52,9 @@ def status():
     report=ROOT/'区间.json'
     years=json.loads(report.read_text(encoding='utf8')) if report.exists() else None
     from audit_view import report as audit_report
-    return dict(audit=audit_report(),years=years,files=files,days=len(days),latest=days[-1].stem if days else '未初始化',
+    quality=ROOT/'策略质量.json'
+    return dict(quality=json.loads(quality.read_text('utf8')) if quality.exists() else None,
+                audit=audit_report(),years=years,files=files,days=len(days),latest=days[-1].stem if days else '未初始化',
                 watch=len(list(DAILY.glob('??????.json'))),pack=(DAILY/'hsjday.zip').exists(),
                 progress=lines[-1][-200:] if lines else '',busy=bool(process and code is None),
                 failed=bool(code),**result())

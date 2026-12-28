@@ -2,6 +2,7 @@
 from bisect import bisect_right
 from collections import defaultdict
 from functools import lru_cache
+from datetime import date,timedelta
 import gzip
 import json
 import math
@@ -19,34 +20,42 @@ from cycle_rules import labels, setup
 
 
 class Market:
-    @lru_cache(maxsize=80)
+    @lru_cache(maxsize=260)
     def __getitem__(self, d):
         return Session(self, self.days.index(d))
 
 
-def inputs():
-    announcements, sectors = snapshot.prepare()
+def inputs(window=None):
+    begin,end=window or ('2026-07-01','2026-09-30')
+    year=int(begin[:4])
+    announcements,sectors=snapshot.prepare([year] if window else None)
     print('核对沪深日线、分红、涨停和行业区间', flush=True)
     m = Market()
     m.source = ROOT.as_posix().replace("'", "''")
     db = duckdb.connect(config={'threads':2, 'memory_limit':'1GB'})
-    first, end = '2026-04-01', '2026-09-30'
+    first=str(date.fromisoformat(begin)-timedelta(days=100)) if window else '2026-04-01'
     dates = [str(r[0]) for r in db.sql(f"""select distinct date::date from '{m.source}/daily.parquet'
         where date between '{first}' and '{end}' order by 1""").fetchall()]
     codes = [r[0] for r in db.sql(f"""select distinct stock_code from '{m.source}/daily.parquet'
         where date between '{first}' and '{end}' and regexp_full_match(stock_code,'(00|30|60|68)[0-9]{{4}}') order by 1""").fetchall()]
     idx = {k:i for i,k in enumerate(codes)}
     m.universe = set(codes)
-    start = dates.index('2026-07-01')-6
+    start = bisect_right(dates,begin)-int(begin in dates)-6
+    if start+6>=len(dates):
+        print('区间无交易日')
+        raise SystemExit(42)
+    board_years=sorted(set([year,int(first[:4])]))
+    m.board_sql="read_parquet(["+','.join(f"'{m.source}/limit_up/{y}/limit_up.parquet'" for y in board_years)+"],union_by_name=true,hive_partitioning=false)"
     m.days = dates[start:]
     m.refs = np.zeros((len(m.days), len(idx), 8))
     Session.index, Session.dates = idx, m.days
     events = {(dates[i],k) for day,k in announcements if (i:=bisect_right(dates,day))<len(dates)}
     boards = {(str(d),k):(turn,closed) for d,k,turn,closed in db.sql(
-        f"select 日期::date,代码,换手率,是否回封 from '{m.source}/limit_up/2026/limit_up.parquet'").fetchall()}
+        f"select 日期::date,代码,换手率,是否回封 from {m.board_sql}").fetchall()}
 
     @lru_cache(maxsize=150)
     def group(d):
+        d=min(d,"2026-09-30")
         result = {}
         for k,a,b,g in sectors:
             if k in idx and a<=d<=b:
@@ -60,7 +69,7 @@ def inputs():
         if (d,k) in events:
             x['event']='东财预增下限达到30%'
 
-    daily,cash = prepare(db,2026,first,end,dates,start,m.days,idx,m,group,extra)
+    daily,cash = prepare(db,year,first,end,dates,start,m.days,idx,m,group,extra)
     print('加载真实五分钟分区',flush=True)
     shape = (len(m.days),len(idx),48)
     m.raw = np.zeros((*shape,6))
@@ -71,7 +80,7 @@ def inputs():
     db.execute('create table codes(k varchar,n int)')
     db.executemany('insert into codes values (?,?)',list(idx.items()))
     cur = db.execute(f"""select j,n,case when hour(datetime)<12 then (hour(datetime)*60+minute(datetime)-575)//5 else 24+(hour(datetime)*60+minute(datetime)-785)//5 end i,
-        open o,high h,low l,close c,volume v,coalesce(amount,0) a from '{m.source}/5min_clean/year=2026/part-0.parquet'
+        open o,high h,low l,close c,volume v,coalesce(amount,0) a from '{m.source}/5min_clean/year={year}/part-0.parquet'
         join days on d=date join codes on stock_code=k""")
     total = 0
     while True:
@@ -86,7 +95,7 @@ def inputs():
         seen[j,n,i] = True
         total += len(i)
     db.close()
-    if total!=seen.sum() or not seen.any(axis=(1,2)).all():
+    if total!=seen.sum() or not seen[6:].any(axis=(1,2)).all():
         raise ValueError('重复柱或缺交易日')
     q = m.refs
     valid = (q[:,:,6]>0)&(q[:,:,7]>0)&(q[:,:,0]>0)
@@ -129,6 +138,11 @@ def inputs():
                  missing=int(((q[6:,:,7]>0)&~seen[6:].any(2)).sum()),start=m.days[6],end=m.days[-1])
     stats['badAmount'] = int(((m.raw[6:,:,:,4]>0)&(m.raw[6:,:,:,5]<=0)).sum())
     stats['incomplete'] = int(((q[6:,:,7]>0)&(seen[6:].sum(2)<48)).sum())
+    if window:
+        from observations import timeline
+        weak,stats['topics']=timeline(dates,seals)
+        for j,d in enumerate(dates[6:],6):
+            m.moods[d].extend([weak[j-1],weak[j-5]])
     print(stats,flush=True)
     return m,idx,daily[6:],cash,factors,peers,stats
 
@@ -138,12 +152,14 @@ def save(folder,key,data):
         json.dump(data,f,ensure_ascii=False,allow_nan=False,separators=(',',':'))
 
 
-def run():
-    m,idx,daily,cash,factors,peers,stats = inputs()
-    folder = ROOT/('结果-'+str(os.getpid()))
+def run(window=None):
+    m,idx,daily,cash,factors,peers,stats = inputs(window)
+    folder = ROOT/('_'.join(window) if window else '结果-'+str(os.getpid()))
     folder.mkdir(exist_ok=True)
+    if window:
+        (folder/'汇总.json').unlink(missing_ok=True)
     sw = dict(swbar='阳线收强',swtrend='行业持续',swbreadth='行业广度',swlead='量价领涨')
-    cycle = {k:v for k,v in labels.items() if k not in ('cytag','cylag')}
+    cycle = {k:v for k,v in labels.items() if window or k not in ('cytag','cylag')}
     periods = m.moods
 
     def check(d,k,i,bars,avg):
@@ -175,7 +191,7 @@ def run():
     jobs += [(s,k,t) for s in ('G','S7','S8') for k,t in holds.items()]
     jobs.append(('S8','order',variants['order']))
     for s,v,title in jobs:
-        if s=='S3' or (s=='S4' and v=='base'):
+        if v=='base':
             m.__getitem__.cache_clear()
         key = s+'-'+v
         cfg = dict(configs.get(v,{}))
@@ -199,20 +215,34 @@ def run():
             if e['kind']=='信号':
                 e['checks'].insert(0,['复现版本',key+' · '+title])
         prices = {}
-        for k in sorted(set(e['code'] for e in acc['events'])):
+        for k in ([] if window else sorted(set(e['code'] for e in acc['events']))):
             if k not in saved:
                 chart = {d:[b[:7] for b in Session(m,j)[k]] for j,d in enumerate(m.days) if j>=6 and m.refs[j,idx[k],0]>0}
                 save(folder,k,chart)
                 saved[k] = dict(last=list(chart.values())[-1][-1])
             prices[k] = saved[k]
         result.update(annual=True,gonly=True,prices=prices,names={},replica=key+' '+title)
+        if window:
+            result.pop('prices')
         save(folder,key,result)
         rows.append([key,title,sum(len(x[1]) for x in seq[:-1]),*acc['stats'][1:]])
         print(key,acc['stats'],flush=True)
+    if window:
+        tmp=folder/'汇总.tmp'
+        tmp.write_text(json.dumps(dict(rows=rows,stats=stats),ensure_ascii=False),encoding='utf8')
+        tmp.replace(folder/'汇总.json')
+        return
     tmp = ROOT/'完成.tmp'
     tmp.write_text(json.dumps(dict(folder=folder.name,stats=stats,rows=rows),ensure_ascii=False),encoding='utf8')
     tmp.replace(ROOT/'完成.json')
 
 
 if __name__=='__main__':
-    run()
+    import sys
+    args=sys.argv[1:]
+    if args and args[-1]=='--refresh':
+        run(args[:-1])
+    elif len(args)==2 and (ROOT/'_'.join(args)/'汇总.json').exists():
+        print('区间已有完整档案，使用 --refresh 强制重算')
+    else:
+        run(args or None)

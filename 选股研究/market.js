@@ -110,13 +110,21 @@ async function centerView(box){
     '<p>自选缓存 '+report.watch+' 只　·　沪深京整包 '+(report.pack?'已下载':'未下载')+'　·　收盘分区 '+report.days+' 日　·　最新 '+report.latest+'</p>'+
     '<p>首次全市场更新约 532 MiB。季度复现会安装研究依赖并下载约 1.42 GiB，建议预留 5 GB 空间。固定快照独立于日常收盘更新。</p>'+
     '<p id="jobStatus">'+(report.busy?'运行中　':report.failed?'上次任务失败，重试可续传　':'最近进度　')+esc(report.progress||'暂无任务')+'</p></section>'+
+    '<section><h3>多年真实回测 <span class="space"></span><input aria-label="起日" id="startDay" type="date" min="2022-01-01" max="2026-12-18" value="2022-01-01"> 至 <input aria-label="末日" id="endDay" type="date" min="2022-01-01" max="2026-12-18" value="2026-12-18">'+btn('years','区间回测')+'</h3>'+
+    '<p>首次运行按需下载各年五分钟分区，请预留 15 GB。跨年独立重置资金和持仓。题材为历史涨停原因，首发时点未核实，覆盖含预热。行业截至 2026-09-30。</p>'+
+    rangeTables(report.years)+'</section>'+
     '<section><h3>真实数据分区 <small>文件大小仅表示下载进度，运行时另验 SHA-256</small></h3>'+
     grid('文件 已下载/MiB 总计/MiB 进度',report.files.map(([k,size,n])=>[esc(k),mb(n),mb(size),'<progress value="'+n+'" max="'+size+'"></progress>']))+'</section>'+
     (s?'<section><h3>沪深固定季度 · '+s.start+' 至 '+s.end+' <small>'+s.stocks+' 只 · '+s.days+' 日 · '+num(s.bars,0)+' 根五分钟柱 · 有日线无分钟 '+s.missing+' 股日 · 不足48柱 '+(s.incomplete??'待复核')+' 股日 · 缺额 '+(s.badAmount??'待复核')+' 柱</small></h3>'+
     '<p>申万一级行业代理题材，未回封推断零开板，事件覆盖预增。仅模拟撮合，点击版本查看 K 线和操作逻辑。运行中保留上一次完整结果。</p>'+
     grid('版本 实验条件 候选人次 成交 收益 最大回撤 期末持股',report.rows.map(([k,title,n,count,ret,dd,held])=>['<button class="accent" data-replica="'+esc(k)+'">'+esc(k)+' ↗</button>',esc(title),n,count,pct(ret),num(dd)+'%',held]))+'</section>':'')
   for(const b of box.querySelectorAll('[data-task]'))b.onclick=async()=>{
-    const r=await fetch('/tasks/'+b.dataset.task,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    const a=$('startDay').value,c=$('endDay').value
+    if(b.dataset.task==='years'&&(!a||!c||a>c||a<'2022-01-01'||c>'2026-12-18')){
+      $('jobStatus').textContent='请选择 2022-01-01 至 2026-12-18 内的有效区间'
+      return
+    }
+    const r=await fetch('/tasks/'+b.dataset.task+(b.dataset.task==='years'?'/'+a+'/'+c:''),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
     if(!r.ok){$('jobStatus').textContent='启动失败，请检查是否有其他任务正在执行';return}
     if(page==='数据中心')centerView(box)
   }
@@ -127,4 +135,14 @@ async function centerView(box){
     run()
   }
   if(report.busy)centerTimer=setTimeout(()=>{if(page==='数据中心')centerView(box)},3000)
+}
+
+function rangeTables(data){
+  if(!data)return '<p>暂无区间报告</p>'
+  const folds=data.folds.length?grid('训练期 测试期 入选版本 训练分 成交 测试收益 最大回撤 原版收益 原版回撤',
+    data.folds.map(([a,b,c,d,k,score,n,r,dd,r0,d0])=>[a+' 至 '+b,c+' 至 '+d,esc(k),num(score),n,pct(r),num(dd)+'%',pct(r0),num(d0)+'%'])):
+    '<p>滚动验证需要两个完整训练年和后续测试期。</p>'
+  return '<p>2025-11-27 前的涨停档案缺换手率和回封字段。此前 S1 无有效回测，G 缺首板投票。空仓零收益不能用于排名。</p><h4>最近完成 · 两年训练，下一年验证</h4>'+folds+data.parts.map(({stats:s,rows})=>
+    '<details><summary>'+s.start+' 至 '+s.end+' · '+s.days+' 日 · '+s.stocks+' 只 · '+rows.length+' 组 · 题材 '+s.topics.days+' 日 / '+s.topics.labels+' 条 · 分钟不足 '+s.incomplete+' 股日</summary>'+
+    grid('版本 条件 候选 成交 收益 最大回撤 期末持股',rows.map(([k,t,n,c,r,d,h])=>[esc(k),esc(t),n,c,k==='S1-base'&&s.end<'2025-11-28'?'缺字段':pct(r),num(d)+'%',h]))+'</details>').join('')
 }

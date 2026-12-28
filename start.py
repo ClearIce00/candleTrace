@@ -23,6 +23,10 @@ def main():
     mode.add_argument('--market', action='store_true', help='只更新沪深京整包')
     mode.add_argument('--increment', action='store_true', help='更新沪深京收盘分区')
     mode.add_argument('--reproduce', action='store_true', help='自动准备真实五分钟数据并复现固定季度')
+    mode.add_argument('--years',action='store_true',help='按年度回测真实行情和滚动验证')
+    mode.add_argument('--daily',action='store_true',help='同步自选和全市场收盘分区')
+    parser.add_argument('--end',type=date.fromisoformat,help='区间截止日')
+    parser.add_argument('--refresh',action='store_true',help='重新计算区间档案')
     mode.add_argument('--install', action='store_true', help='安装高级研究可选依赖')
     parser.add_argument('--codes', nargs='+', help='空格分隔的沪深代码')
     parser.add_argument('--start', type=date.fromisoformat, help='起始日，默认近一年')
@@ -31,13 +35,23 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('端口应在 1 至 65535 之间')
+    if args.daily:
+        update_code=subprocess.call([sys.executable,ROOT/'start.py','--update'])
+        market_code=subprocess.call([sys.executable,ROOT/'start.py','--increment'])
+        return market_code or update_code
     if args.increment:
         from increments import update
         update()
         return 0
-    if args.reproduce:
+    if args.reproduce or args.years:
         if not PYTHON.exists() or subprocess.call([PYTHON, '-c', 'import duckdb,numpy,pandas']):
             subprocess.run([sys.executable, ROOT/'start.py','--install'],check=True)
+        if args.years:
+            from windows_run import FIRST,LAST
+            parameters=[str(args.start or FIRST),str(args.end or LAST)]
+            if args.refresh:
+                parameters.append('--refresh')
+            return subprocess.call([PYTHON,'-u',APP/'windows_run.py',*parameters],cwd=APP)
         code = subprocess.call([PYTHON,'-u',APP/'reproduce.py'],cwd=APP)
         return code or subprocess.call([PYTHON,APP/'check_replica.py'],cwd=APP)
     if args.install:

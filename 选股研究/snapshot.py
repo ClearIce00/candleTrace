@@ -63,8 +63,8 @@ def get_file(name, size, sha, remote, span=None):
     raise ValueError('下载或摘要核验失败 '+name+'，请重试')
 
 
-def announcements():
-    dest = ROOT/'预告.json'
+def announcements(first='2026-06-01',last='2026-09-30',name='预告.json'):
+    dest = ROOT/name
     if dest.exists():
         return json.loads(dest.read_text(encoding='utf8'))
     events = []
@@ -72,7 +72,7 @@ def announcements():
         args = dict(reportName='RPT_PUBLIC_OP_NEWPREDICT', columns='ALL', pageSize=500,
                     pageNumber=page, sortColumns='SECURITY_CODE,REPORT_DATE,NOTICE_DATE',
                     sortTypes='1,1,1', source='WEB', client='WEB',
-                    filter="""(NOTICE_DATE>='2026-06-01')(NOTICE_DATE<='2026-09-30')(PREDICT_TYPE="预增")(PREDICT_FINANCE="归属于上市公司股东的净利润")""")
+                    filter=f"""(NOTICE_DATE>='{first}')(NOTICE_DATE<='{last}')(PREDICT_TYPE="预增")(PREDICT_FINANCE="归属于上市公司股东的净利润")""")
         with urlopen('https://datacenter-web.eastmoney.com/api/data/v1/get?'+urlencode(args), timeout=25) as r:
             result = json.load(r)['result']
         if not result:
@@ -90,11 +90,16 @@ def announcements():
     return rows
 
 
-def prepare():
+def prepare(years=None):
     ROOT.mkdir(parents=True, exist_ok=True)
-    events = announcements()
-    print('预增记录', len(events), digest(ROOT/'预告.json'), flush=True)
-    if digest(ROOT/'预告.json') != '56348c0602e9a546ff38c94e50f1ea54946f60a9ed098afc322a4e908283c369':
+    if years:
+        events=[]
+        for year in range(min(years)-1,max(years)+1):
+            events.extend(announcements(f'{year}-01-01',f'{year}-12-31',f'预告{year}.json'))
+    else:
+        events = announcements()
+        print('预增记录', len(events), digest(ROOT/'预告.json'), flush=True)
+    if not years and digest(ROOT/'预告.json') != '56348c0602e9a546ff38c94e50f1ea54946f60a9ed098afc322a4e908283c369':
         raise ValueError('预告源与基准不一致，停止复现')
     first, last, sha, entries = SPEC['sw']
     get_file('申万.bin', last-first+1, sha, 'joshuaxql/qlib_data/resolve/ee0fa6b2299cb5e927d2df491888c84f6c9c027a/cn_data.zip', f'{first}-{last}')
@@ -111,7 +116,14 @@ def prepare():
                 sectors.append((k[:6],a,end,name[:6]))
     if len({r[-1] for r in sectors}) != 31:
         raise ValueError('申万区间不全')
-    for name, (size, sha) in SPEC['files'].items():
+    files=SPEC['files'].copy()
+    if years:
+        files.update(json.loads((HERE/'years.json').read_text()))
+    for name, (size, sha) in files.items():
+        if years and '/' in name:
+            year=int(name.split('/')[1].split('=')[-1])
+            if year not in years and not (name.startswith('limit_up') and year==min(years)-1):
+                continue
         get_file(name, size, sha, 'CryUshio/ashare-market-base/resolve/'+SPEC['revision']+'/base/'+name)
     return events, sectors
 

@@ -15,11 +15,15 @@ PACK = ROOT/'hsjday.zip'
 
 
 def publish(d, rows, source, expected):
-    if len(rows)<4500 or len(rows)<expected*.94:
+    # 整包包含长期无交易的退市代码。使用近期有效数核验，同时保留整包下限。
+    past=sorted(p for p in DAYS.glob('????-??-??.json') if p.stem<d)[-5:]
+    peak=max((json.loads(p.read_text('utf8'))['count'] for p in past),default=0)
+    required=max(4500,expected*.90,peak*.99 if peak else expected*.93)
+    if len(rows)<required:
         raise ValueError(f'{d} 有效代码不足 {len(rows)}/{expected}')
     for k,row in rows.items():
         validate([d,*row[:4],row[-1]])
-    data = dict(date=d,source=source,expected=expected,count=len(rows),rows=rows)
+    data = dict(date=d,source=source,expected=expected,previous_peak=peak,count=len(rows),rows=rows)
     tmp = DAYS/f'{d}.{os.getpid()}.tmp'
     tmp.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
     tmp.replace(DAYS/(d+'.json'))

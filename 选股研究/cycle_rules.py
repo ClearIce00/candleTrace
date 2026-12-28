@@ -20,5 +20,6 @@ def setup(v,periods=None):
         if v=='cyrise':return leading(bars,i)
         prior=periods[d]
         if v=='cymood':return prior[0]!='退潮'
-        return k not in prior[2 if v=='cylag' else 1]
+        weak_codes=prior[2 if v=='cylag' else 1]
+        return weak_codes is not None and k not in weak_codes
     return dict(entry_check=gate)

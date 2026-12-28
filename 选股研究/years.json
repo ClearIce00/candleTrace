@@ -1,0 +1,38 @@
+{
+  "5min_clean/year=2022/part-0.parquet": [
+    760547146,
+    "192fac7fc2e61e5c5cd19057c5cd2e8b644918d6b846c3f6905f1b110ef6910f"
+  ],
+  "5min_clean/year=2023/part-0.parquet": [
+    779343730,
+    "19ab4ddd903f2a90288a5a9677d7d7167aff3cadb723f235d0962c94e627306b"
+  ],
+  "5min_clean/year=2024/part-0.parquet": [
+    789776520,
+    "dd16f018cc60331afa174ce27a3b0ca0f0f7b3c236c02b180e213d3247d68c58"
+  ],
+  "5min_clean/year=2025/part-0.parquet": [
+    797955250,
+    "baeed6b924c818c3eda31a6994d1dd33e3ed2dd5acd0d38f64573d20c185fe51"
+  ],
+  "limit_up/2021/limit_up.parquet": [
+    561987,
+    "4f9be1daf705a850b816070fa387895de15522c040eeac3fe229498e7b1d15aa"
+  ],
+  "limit_up/2022/limit_up.parquet": [
+    499483,
+    "7357e866c9bddb950fe7d1c5088ce9574ed41de671ca52fd29ec0c904bb03615"
+  ],
+  "limit_up/2023/limit_up.parquet": [
+    340608,
+    "560653efbee91a111193036a7bbc58b60aa046b0ac54d227d90e5a9fa6722585"
+  ],
+  "limit_up/2024/limit_up.parquet": [
+    526255,
+    "d5a62295ce371ab72761ad41987d75936de119107b513ce6f3dd09e8dfdce37c"
+  ],
+  "limit_up/2025/limit_up.parquet": [
+    544765,
+    "de03cc38d8e25b387963aab05da412ae08f36016e09ac2b136277dd1608dc8a0"
+  ]
+}

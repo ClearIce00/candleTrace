@@ -202,7 +202,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith('/tasks/') and self.headers.get("Origin")==f"http://127.0.0.1:{self.server.server_port}" and self.headers.get("Content-Type")=="application/json" and self.headers.get('Host')==f'127.0.0.1:{self.server.server_port}':
             from center import start
             try:
-                start(self.path[7:])
+                task,*dates=self.path[7:].split('/')
+                if dates and (task!='years' or len(dates)!=2):
+                    raise ValueError('日期参数错误')
+                start(task,dates)
                 self.send_response(202)
             except (ValueError,OSError):
                 self.send_response(409)
@@ -375,4 +378,8 @@ if __name__=="__main__":
                 from live_feed import loop
                 loop()
             Thread(target=monitor,daemon=True).start()
+        if DEFAULT and not os.environ.get('CANDLETRACE_NO_MONITOR'):
+            from threading import Thread
+            from center import automatic
+            Thread(target=automatic,daemon=True).start()
         server.serve_forever()

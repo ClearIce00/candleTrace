@@ -6,9 +6,9 @@ from pathlib import Path
 from center import ROOT, result
 
 
-def fingerprints():
+def fingerprints(meta=None, charts=True):
     out = {}
-    meta = result()
+    meta = meta or result()
     folder = ROOT/meta['folder']
     for row in meta['rows']:
         key = row[0]
@@ -18,7 +18,7 @@ def fingerprints():
         fills = [[e[k] for k in ('day','index','code','side','price','qty','fee')] for e in acc['events'] if e.get('price')]
         if len(fills)!=row[3] or len(acc['curve'])!=meta['stats']['days']:
             raise ValueError('成交或权益数量异常 '+key)
-        if any(not (folder/(code+'.json.gz')).exists() for code in item['prices']):
+        if charts and any(not (folder/(code+'.json.gz')).exists() for code in item['prices']):
             raise ValueError('缺少图表 '+key)
         payload = json.dumps([row,acc['curve'],fills],separators=(',',':'))
         out[key] = hashlib.sha256(payload.encode()).hexdigest()

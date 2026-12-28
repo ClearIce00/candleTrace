@@ -7,7 +7,7 @@ from datetime import date
 def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra=None):
     seals={}
     if industry:
-        for d,k,t in db.sql(f"select 日期::date,代码,首次封板时间 from '{market.source}/limit_up/{year}/*.parquet'").fetchall():
+        for d,k,t in db.sql(f"select 日期::date,代码,首次封板时间 from {getattr(market,'board_sql',repr(market.source+'/limit_up/'+str(year)+'/*.parquet'))}").fetchall():
             text=str(t).replace(':','')
             if text.isdigit() and len(text)==6:seals[str(d),k]=int(text)
     dividends={}

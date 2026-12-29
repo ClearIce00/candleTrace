@@ -1,4 +1,41 @@
 // 实时账户与历史演练完全分开，不提供任何交易接口。
+let showArchive=false
+function shortlist(caps,watch){
+  const rows=caps.periods['全期']
+  const score=k=>rows[k][1].ret-rows[k][1].dd
+  return Object.keys(watch).filter(k=>rows[k]?.[1]?.count>0)
+    .sort((a,b)=>score(b)-score(a)||a.localeCompare(b)).slice(0,20)
+}
+
+async function pointTable(account,x,keys){
+  const signals=account.flat?[]:(account.signals||[]).filter(r=>keys.includes(r[1]))
+  const books={}
+  const ids=[...new Set(signals.map(r=>r[1]))]
+  for(let i=0;i<ids.length;i+=3){
+    await Promise.all(ids.slice(i,i+3).map(async k=>{
+      const book=await getLive('/paper/live/'+k).catch(()=>null)
+      if(book)books[k]=Object.values(book.accounts)[0].events
+    }))
+  }
+  const current=x.state==='采集中'&&account.last===x.info.day&&x.age<=90
+  const at=i=>{const m=(i<24?570:660)+5*(i+1);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')}
+  const rows=signals.map(([i,key,k,side,reason,route,id])=>{
+    const events=books[key]||[],e=events[id],q=x.quotes[k]
+    const valid=e?.day===account.last&&e.code===k&&e.index===i&&e.kind==='信号'
+    const result=valid&&events.findLast(v=>v.signal===id&&['成交','受阻'].includes(v.kind))
+    const status=!valid?'待同步':result?.kind==='成交'?'模拟成交 '+num(result.price):result?.kind==='受阻'?'受阻 · '+esc(result.detail):'未确认成交'
+    const stamp=q?.[2]||''
+    const seconds=3600*Number(stamp.slice(0,2))+60*Number(stamp.slice(2,4))+Number(stamp.slice(4))
+    const now=x.info.end.slice(11,19).split(':').reduce((n,v)=>n*60+Number(v),0)
+    const fresh=valid&&current&&q?.[1]===account.last&&i===account.bars-1&&Math.abs(now-seconds)+x.age<=90
+    return [at(i),'<button class="accent" data-paper="'+key+'" data-event="'+id+'" data-k="'+k+'">'+k+' '+esc(q?.[0]||'')+'</button>',
+      esc(key),side==='买'?'买入':'卖出',valid&&e.at!=null?num(e.at):'—',q?.[1]===account.last?num(q[3])+' · '+clock(q[2].slice(0,4))+':'+q[2].slice(4):'—',
+      fresh?'最近完成柱':'历史或延迟',status,esc(reason)]
+  })
+  return '<p>'+esc(account.last||'等待采样')+' · '+keys.length+' 个账户 · '+rows.length+' 条信号。信号价为已完成柱收盘参考，报价附采样时间，下一可成交柱模拟执行。同股多账户可能重复。</p>'+
+    (rows.length?grid('柱末 股票 账户 方向 信号价 报价 时点 执行 逻辑',rows):'<p>暂无买卖信号，保持观察。</p>')
+}
+
 let usePreview=false,liveMode='live',liveKey='G-pulse',liveCode='600000',liveTimer,liveRequest=0
 async function getLive(url){
   const r=await (await fetch(url)).json()
@@ -177,6 +214,7 @@ async function liveView(box){
   clearTimeout(liveTimer)
   const active=()=>page==='实时模拟'&&request===liveRequest
   box.innerHTML='<section><h3>沪深京 · 行情监控 <small id="feedState">连接中</small><span class="space"></span><button id="poll">刷新行情</button></h3><div class="mCards" id="pulse"></div><p id="feedNote"></p></section>'+
+  '<section id="pointPanel"><h3>模拟买卖点　<button id="pointScope"></button></h3><div id="pointTable"></div><details><summary>重点名单与历史表现</summary><div id="shortlist"></div></details></section>'+
   '<section><h3>盘中信号　<small id="signalTitle"></small><span class="space"></span><button id="notifyLive"></button></h3><p id="gate"></p><p>跟随下方策略选择，点击股票复盘。信号不代表成交，桌面提醒需保持本页打开。预选不下单。</p><div id="signalList" style="max-height:260px;overflow:auto"></div></section>'+
   '<div class="liveSplit"><section><h3>行情 <input id="ticker" list="quoteList" placeholder="输入名称或六位代码"><datalist id="quoteList"></datalist><button id="findLive">查询</button><span id="priceNow"></span></h3><div id="liveChart"></div><p id="tickerNote"></p></section>'+
   '<section><h3><select id="pickMode"><option value="close">收盘名单</option><option value="preview">盘中预选</option></select><select id="watchKey"></select><span id="pickCount"></span></h3><div id="livePicks"></div><p id="poolNote"></p></section></div>'+
@@ -195,7 +233,21 @@ async function liveView(box){
   let watch=await getLive('/stream/watch').catch(()=>null)
   if(!active())return
   if(!watch){$('feedState').textContent='候选预热未完成';return}
-  for(const key of Object.keys(watch.watch))$('watchKey').add(new Option(key+' · '+watch.versions[key.split('-')[1]].split(' · ')[0],key))
+  const caps=await getLive('/caps').catch(()=>null)
+  if(!active())return
+  const top=caps?shortlist(caps,watch.watch):[]
+  const limited=liveMode==='live'&&!showArchive
+  const keys=limited?top:Object.keys(watch.watch)
+  $('pointPanel').hidden=liveMode!=='live'
+  $('pointScope').textContent=limited?'查看全部存档账户':'返回重点20'
+  $('pointScope').onclick=()=>{showArchive=!showArchive;liveView(box)}
+  $('shortlist').innerHTML=caps?'<p>截至 '+esc(caps.end)+' · 三股限仓累计净收益减最大回撤，按百分点排名。历史盈利 '+top.filter(k=>caps.periods['全期'][k][1].ret>0).length+' 个，亏损账户仅作对照。新实验无实时账本，单独展示。</p>'+
+    grid('排名 账户 累计收益 最大回撤 分数',top.map((k,i)=>{
+      const m=caps.periods['全期'][k][1]
+      return [i+1,esc(k),pct(m.ret),pct(m.dd),num(m.ret-m.dd)]
+    })):'历史评分不可用'
+  if(keys.length&&!keys.includes(liveKey))liveKey=keys[0]
+  for(const key of keys)$('watchKey').add(new Option(key+' · '+watch.versions[key.split('-')[1]].split(' · ')[0],key))
   $('pickMode').value=usePreview?'preview':'close'
   $('pickMode').onchange=()=>{usePreview=$('pickMode').value==='preview';liveView(box)}
   $('watchKey').value=liveKey
@@ -256,12 +308,17 @@ async function liveView(box){
         return [d,Math.floor(n/60)+':'+String(n%60).padStart(2,'0'),'<button class="accent" data-paper="'+liveKey+'" data-k="'+k+'">'+k+' ↗</button>',side,kind,t,p??'—']
       })):''
       const change=k=>account.changes?.[k]??(account.first===account.last?ready.get(k)?.[3][2]:null)
-      const ranking=Object.entries(watch.watch).filter(([k])=>liveMode==='live'||ready.has(k))
+      const ranking=Object.entries(watch.watch).filter(([k])=>keys.includes(k)).filter(([k])=>liveMode==='live'||ready.has(k))
       ranking.sort(([a],[b])=>(change(b)??-Infinity)-(change(a)??-Infinity)||a.localeCompare(b))
       $('paperTable').innerHTML=grid('日排名 模拟账户 版本 监控数 权益 当日收益 累计收益 回撤 现金 持股 成交 待处理 节点',ranking.map(([k,p],i)=>{
         const row=ready.get(k),v=row?.[3],c=row?.[4]
         return [change(k)==null?'—':i+1,'<button class="accent" data-key="'+k+'">'+k+'</button>',esc(row?.[1]||watch.versions[k.split('-')[1]]),row?.[2]??p.length,num(c?.[2]??1e6),change(k)==null?'—':pct(change(k)),pct(v?.[2]??0),num(v?.[3]??0)+'%',num(c?.[3]??1e6),v?.[4]??0,v?.[1]??0,row?.[5]??0,row&&(v[1]||row[6].length)?'<button class="accent" data-paper="'+k+'">复盘 ↗</button>':'等待信号']
       }))
+      if(liveMode==='live'){
+        const html=await pointTable(account,x,keys)
+        if(!active())return
+        $('pointTable').innerHTML=html
+      }
       box.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>{liveKey=b.dataset.key;liveView(box)})
       box.querySelectorAll('[data-paper]').forEach(b=>b.onclick=()=>paperLink(b.dataset.paper,b.dataset.k,b.dataset.event))
       $('paperPositions').innerHTML=''

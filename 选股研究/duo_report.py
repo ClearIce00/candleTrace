@@ -120,7 +120,7 @@ def build(extra=None):
     dest=OUT/'研究.json'
     if dest.exists():
         prev=json.loads(dest.read_text('utf8'))
-        for field in ('advance','follow'):
+        for field in ('advance','follow','cross'):
             if field in prev:result[field]=prev[field]
     temp=dest.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),'utf8')

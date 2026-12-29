@@ -197,6 +197,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 side,s,why,anchor = order[k]
                 o,h,l,c,v,a,p,u,b,m,f,g = market[k][i]
                 buy = side=="买"
+                if (not buy and s=="S7" and config.get("delay_exit") and
+                    why in ("趋势破坏","首三柱承接失败") and held[k]["age"]==2
+                    and held[k].get("failed_day") and i<3 and o>held[k]["price"]*.93):
+                    continue
                 if not v or (o>=u if buy else o<=b):
                     record("受阻", k, "无成交量" if not v else ("涨停无法买入" if buy else "跌停无法卖出"))
                     if buy:
@@ -358,10 +362,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     if "extension" in x:why="续持结束"
                 if why:
+                    if config.get("delay_exit") and x["age"]==1:
+                        x["failed_day"]=True
                     order[k]=("卖",x["s"],why,0)
                     record("信号", k, avg=avg, phase=phase)
                 elif (x["s"]=="S7" and not config.get("no_add") and not x.get("extension") and allow_buy and (not x["added"] or
                       (config.get("ladder") and x.get("steps")==1 and x["locked"]!=d and bar[3]>=1.03*x["price"])) and i<46 and i>0
+                      and (not config.get("quality_add") or
+                           (bar[3]>avg and 100*(bar[3]/bar[6]-1)>bar[11]>=0 and bar[3]>=x["price"]*1.03))
                       and (name!="G" or (bar[3]>=avg and bar[11]>=0))
                       and x["age"]>1 and market[k][i-1][3]<=bar[9]<bar[3] and bar[3]>x["price"]):
                     order[k]=("买","S7","趋势加仓",0)
@@ -392,6 +400,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         if name=="S78" and s=="S8" and session-last_exit.get(k,-10000)<=5:
                             continue
                         if s in config.get("exclude",()):
+                            continue
+                        if s=="S7" and config.get("support7") and (i<2 or not (
+                                seq[i][3]>=seq[i-1][3]>=seq[i-2][3] and seq[i][3]>seq[i][0]
+                                and all(r[4]>0 for r in seq[i-2:i+1]))):
                             continue
                         if signal(s,i,seq,avg):
                             if s=='S6' and config.get('entry_check') and not config['entry_check'](str(d),k,i,seq,avg):

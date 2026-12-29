@@ -226,7 +226,7 @@ async function capView(box){
 
 async function duoView(box){
   try{
-    const {rows,tests,end,days,advance,follow}=await getLive('/duo')
+    const {rows,tests,end,days,advance,follow,cross}=await getLive('/duo')
     const keys=Object.keys(rows)
     const num=x=>x.toFixed(2)
     const options=list=>list.map(x=>'<option>'+esc(x)+'</option>').join('')
@@ -236,6 +236,7 @@ async function duoView(box){
       '<details open><summary>两年训练，下一年验证 · 固定预算选择</summary><p>仅在 10%、20%、30% 中按两年平均收益减平均最大回撤选取。每年观察被选账户的次年表现，账户各自跨年延续。各折不能拼成实际换仓收益。既往已看过历史，仍有筛选偏差。</p><div id="duoWalk"></div></details>'+
       '<details><summary>全期平仓归因 · 查看大赢家依赖程度</summary><select id="duoKey">'+options(keys)+'</select><div id="duoGroups"></div><p>每组单独剔除最多五笔最大盈利。平仓盈亏含分红、费用和滑点，不含未平仓浮盈。按加仓和退出原因分别分组，不能跨维度相加。加仓发生在走势走强后，组间差异不代表加仓带来的增量收益。</p></details>'
     if(advance)renderAdvance(box,advance,follow)
+    if(cross)renderCross(box,cross)
     const find=id=>box.querySelector('#'+id)
     const period=find('duoPeriod'),key=find('duoKey')
     function metrics(m){return [num(m.ret),num(m.dd),num(m.use),num(m.cost/10000),m.count,m.empty]}
@@ -289,4 +290,32 @@ function renderAdvance(box,{rows,tests,end,matched},follow){
   if(follow)section.querySelector('#advFollow').innerHTML='<details><summary>'+esc(follow.day)+' · T+1 受阻跟踪 · '+follow.rows.length+' 笔 / '+new Set(follow.rows.map(r=>r[1])).size+' 只股票</summary>'+
     '<p>前32根柱冻结样本，按账户列示，同股不是独立样本。S7 路线的 27 次受阻来自多个版本，当天 S7-regime 没有候选。'+(follow.next?'次日 '+esc(follow.next):'等待下一交易日')+'。缺报价或未成交显示 —。时间为五分钟柱结束标签。</p>'+
     grid('账户 股票 路线 卖出原因 信号 买价 次日开盘 跳空% 卖出柱 卖价 净损益元',follow.rows.map(r=>r.map(v=>v==null?'—':esc(String(v)))))+'</details>'
+}
+
+function renderCross(box,{rows,end,tests}){
+  const section=document.createElement('div')
+  box.prepend(section)
+  const value=n=>n.toFixed(2)
+  const get=(k,y)=>rows[k].metrics[y]
+  section.innerHTML='<h3>早退交叉实验　<select id="crossPeriod">'+
+    ['全期','2024起','2022','2023','2024','2025','2026'].map(x=>'<option>'+x+'</option>').join('')+'</select></h3>'+
+    '<p>截至 '+esc(end)+' · 独立账户每户三席。确认加仓要求浮盈 ≥ 3%、站上均价并跑赢非负行业。承接要求入场前三柱含信号柱收盘不降、末柱收阳。等待版将首日趋势破坏或早退的次日卖出延后 15 分钟，开盘已亏 7% 时提前放行。</p>'+
+    '<div id="crossTable" style="max-height:450px;overflow:auto"></div>'+
+    '<details open><summary>次日卖出时机 · 全期同笔比较</summary>'+
+    grid('实验 配对数 延后更高 延后更低 平均卖价差%',Object.entries(rows).filter(([,r])=>r.timing).map(([k,{timing:t}])=>
+      [esc(k),t.n,t.up,t.down,t.avg==null?'—':value(t.avg)]))+
+    '<p>同一股票同柱同价开仓、未加仓、退出原因相同，次日首柱与第四柱分别成交。比较模拟卖价，未扣费用，不含无法配对的交易。</p></details>'+
+    '<details><summary>两年训练，下一年验证 · '+tests.length+' 组</summary>'+
+    '<p>每项只与表中直接对照比较。训练分为两年平均收益减平均年内最大回撤，同分选对照。选中收益与回撤取对应独立账户测试年数据，不能跨账户连乘。</p>'+
+    grid('实验 测试年 训练分差 选中 对照收益% 实验收益% 选中收益% 选中回撤%',tests.map(([k,y,chosen,diff])=>
+      [esc(k),y,value(diff),esc(chosen),value(get(rows[k].base,y).ret),value(get(k,y).ret),value(get(chosen,y).ret),value(get(chosen,y).dd)]))+'</details><hr>'
+  const select=section.querySelector('select')
+  select.onchange=()=>{
+    section.querySelector('#crossTable').innerHTML=grid('实验 直接对照 收益% 收益差(点) 最大回撤% 回撤差(点) 利用率% 成本万 成交笔',
+      Object.entries(rows).map(([k,r])=>{
+        const m=get(k,select.value),b=get(r.base,select.value)
+        return [esc(k),k===r.base?'—':esc(r.base),value(m.ret),value(m.ret-b.ret),value(m.dd),value(m.dd-b.dd),value(m.use),value(m.cost/10000),m.count]
+      }))
+  }
+  select.onchange()
 }

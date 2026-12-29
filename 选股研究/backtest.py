@@ -197,7 +197,12 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 side,s,why,anchor = order[k]
                 o,h,l,c,v,a,p,u,b,m,f,g = market[k][i]
                 buy = side=="买"
-                if (not buy and s=="S7" and config.get("delay_exit") and
+                gap_mode=config.get("gap_wait")
+                wait=config.get("delay_exit")
+                if gap_mode and not buy and i<3:
+                    opening=market[k][0]
+                    wait=opening[4]>0 and ((opening[0]<opening[6])==(gap_mode=="低开"))
+                if (not buy and s=="S7" and wait and
                     why in ("趋势破坏","首三柱承接失败") and held[k]["age"]==2
                     and held[k].get("failed_day") and i<3 and o>held[k]["price"]*.93):
                     continue
@@ -362,7 +367,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     if "extension" in x:why="续持结束"
                 if why:
-                    if config.get("delay_exit") and x["age"]==1:
+                    if (config.get("delay_exit") or config.get("gap_wait")) and x["age"]==1:
                         x["failed_day"]=True
                     order[k]=("卖",x["s"],why,0)
                     record("信号", k, avg=avg, phase=phase)
@@ -400,6 +405,12 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         if name=="S78" and s=="S8" and session-last_exit.get(k,-10000)<=5:
                             continue
                         if s in config.get("exclude",()):
+                            continue
+                        if s=="S7" and config.get("dry") and (i<3 or
+                                not all(r[4]>0 for r in seq[i-3:i+1]) or
+                                seq[i][4]*3>=sum(r[4] for r in seq[i-3:i])):
+                            continue
+                        if s=="S7" and config.get("near20") and seq[i][3]>seq[i][10]*1.01:
                             continue
                         if s=="S7" and config.get("support7") and (i<2 or not (
                                 seq[i][3]>=seq[i-1][3]>=seq[i-2][3] and seq[i][3]>seq[i][0]

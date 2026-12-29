@@ -20,7 +20,7 @@ def read(tag,folder=OUT):
 
 def part(a,b,prior,data=None,*,plans=None,folder=OUT):
 
-    if b==EXTRA_DAY:
+    if b>=EXTRA_DAY:
         from live_feed import Tape
         from market_sync import load
         meta=load('模拟','行情'+b)
@@ -28,6 +28,11 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
         market={b:Tape(meta)}
         cash={(b,k):v for k,v in meta['actions'].items()}
         days=[[prior,[],''],[b,[],'收盘']]
+        if b>EXTRA_DAY:
+            item=load('模拟','选股'+prior)
+            day,pool,phase=item['daily']
+            if day!=prior:raise ValueError('选股日期不符')
+            days[0]=[day,[x for x in pool if x[0] in ('S7','S8')] if market_ok('regime',item['breadth'],phase) else [],phase]
     else:
         if data is None:
             from reproduce import inputs
@@ -46,7 +51,7 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
             if prior:
                 cfg['resume']=old[key]['ledger']
                 if seq[0][0]!=old[key]['next'][0]:raise ValueError('跨期断档')
-                seq[0]=old[key]['next']
+                if b<=EXTRA_DAY:seq[0]=old[key]['next']
             fills,curve=Rows(),Rows()
             stats=simulate(s,seq,[],fills,curve,markets=market,actions=cash,config=cfg)
             for f in fills:

@@ -226,7 +226,7 @@ async function capView(box){
 
 async function duoView(box){
   try{
-    const {rows,tests,end,days,advance,follow,cross}=await getLive('/duo')
+    const {rows,tests,end,days,advance,follow,cross,core}=await getLive('/duo')
     const keys=Object.keys(rows)
     const num=x=>x.toFixed(2)
     const options=list=>list.map(x=>'<option>'+esc(x)+'</option>').join('')
@@ -237,6 +237,7 @@ async function duoView(box){
       '<details><summary>全期平仓归因 · 查看大赢家依赖程度</summary><select id="duoKey">'+options(keys)+'</select><div id="duoGroups"></div><p>每组单独剔除最多五笔最大盈利。平仓盈亏含分红、费用和滑点，不含未平仓浮盈。按加仓和退出原因分别分组，不能跨维度相加。加仓发生在走势走强后，组间差异不代表加仓带来的增量收益。</p></details>'
     if(advance)renderAdvance(box,advance,follow)
     if(cross)renderCross(box,cross)
+    if(core)renderCross(box,core,true)
     const find=id=>box.querySelector('#'+id)
     const period=find('duoPeriod'),key=find('duoKey')
     function metrics(m){return [num(m.ret),num(m.dd),num(m.use),num(m.cost/10000),m.count,m.empty]}
@@ -289,18 +290,18 @@ function renderAdvance(box,{rows,tests,end,matched},follow){
   select.onchange()
   if(follow)section.querySelector('#advFollow').innerHTML='<details><summary>'+esc(follow.day)+' · T+1 受阻跟踪 · '+follow.rows.length+' 笔 / '+new Set(follow.rows.map(r=>r[1])).size+' 只股票</summary>'+
     '<p>前32根柱冻结样本，按账户列示，同股不是独立样本。S7 路线的 27 次受阻来自多个版本，当天 S7-regime 没有候选。'+(follow.next?'次日 '+esc(follow.next):'等待下一交易日')+'。缺报价或未成交显示 —。时间为五分钟柱结束标签。</p>'+
-    grid('账户 股票 路线 卖出原因 信号 买价 次日开盘 跳空% 卖出柱 卖价 净损益元',follow.rows.map(r=>r.map(v=>v==null?'—':esc(String(v)))))+'</details>'
+    grid('账户 股票 路线 卖出原因 信号 买价 次日开盘 跳空% 卖出柱 卖价 净损益元 当日末价 当日浮动%',follow.rows.map(r=>r.map(v=>v==null?'—':esc(String(v)))))+'</details>'
 }
 
-function renderCross(box,{rows,end,tests}){
+function renderCross(box,{rows,end,tests},core=false){
   const section=document.createElement('div')
   box.prepend(section)
   const value=n=>n.toFixed(2)
   const get=(k,y)=>rows[k].metrics[y]
-  section.innerHTML='<h3>早退交叉实验　<select id="crossPeriod">'+
+  section.innerHTML='<h3>'+(core?'核心组合 · 高低开与回踩':'早退交叉实验')+'　<select id="'+(core?'corePeriod':'crossPeriod')+'">'+
     ['全期','2024起','2022','2023','2024','2025','2026'].map(x=>'<option>'+x+'</option>').join('')+'</select></h3>'+
-    '<p>截至 '+esc(end)+' · 独立账户每户三席。确认加仓要求浮盈 ≥ 3%、站上均价并跑赢非负行业。承接要求入场前三柱含信号柱收盘不降、末柱收阳。等待版将首日趋势破坏或早退的次日卖出延后 15 分钟，开盘已亏 7% 时提前放行。</p>'+
-    '<div id="crossTable" style="max-height:450px;overflow:auto"></div>'+
+    (core?'<p>截至 '+esc(end)+' · 两组均启用早退。低开与高开（含平开）分组等待15分钟。缩量要求信号柱成交量低于前三柱平均，贴线要求收盘不超过20日线的101%。</p>':'<p>截至 '+esc(end)+' · 独立账户每户三席。确认加仓要求浮盈 ≥ 3%、站上均价并跑赢非负行业。承接要求入场前三柱含信号柱收盘不降、末柱收阳。等待版将首日趋势破坏或早退的次日卖出延后 15 分钟，开盘已亏 7% 时提前放行。</p>')+
+    '<div id="'+(core?'coreTable':'crossTable')+'" style="max-height:450px;overflow:auto"></div>'+
     '<details open><summary>次日卖出时机 · 全期同笔比较</summary>'+
     grid('实验 配对数 延后更高 延后更低 平均卖价差%',Object.entries(rows).filter(([,r])=>r.timing).map(([k,{timing:t}])=>
       [esc(k),t.n,t.up,t.down,t.avg==null?'—':value(t.avg)]))+
@@ -311,7 +312,7 @@ function renderCross(box,{rows,end,tests}){
       [esc(k),y,value(diff),esc(chosen),value(get(rows[k].base,y).ret),value(get(k,y).ret),value(get(chosen,y).ret),value(get(chosen,y).dd)]))+'</details><hr>'
   const select=section.querySelector('select')
   select.onchange=()=>{
-    section.querySelector('#crossTable').innerHTML=grid('实验 直接对照 收益% 收益差(点) 最大回撤% 回撤差(点) 利用率% 成本万 成交笔',
+    section.querySelector(core?'#coreTable':'#crossTable').innerHTML=grid('实验 直接对照 收益% 收益差(点) 最大回撤% 回撤差(点) 利用率% 成本万 成交笔',
       Object.entries(rows).map(([k,r])=>{
         const m=get(k,select.value),b=get(r.base,select.value)
         return [esc(k),k===r.base?'—':esc(r.base),value(m.ret),value(m.ret-b.ret),value(m.dd),value(m.dd-b.dd),value(m.use),value(m.cost/10000),m.count]

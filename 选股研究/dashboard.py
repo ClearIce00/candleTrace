@@ -255,6 +255,15 @@ class Handler(BaseHTTPRequestHandler):
                 data=(json.dumps(dates()).encode() if path=='/reports' else
                       archive_path('日报',path.rsplit('/',1)[1]).read_bytes())
                 mime='application/json'
+            elif path=="/core":
+                from market_sync import load,path as archive_path
+                from paper_daily import dates
+                day=next((d for d in dates() if archive_path('周期报告',d).exists()),None)
+                data=json.dumps(dict(
+                    core=load('核心观察','当前') if archive_path('核心观察','当前').exists() else None,
+                    rolling=load('周期报告',day)['rolling']['rows'] if day else {},
+                    day=day),ensure_ascii=False,allow_nan=False).encode()
+                mime='application/json'
             elif path=="/duo":
                 from duo import OUT
                 local=OUT/'研究.json'

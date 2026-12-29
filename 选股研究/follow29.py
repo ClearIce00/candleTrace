@@ -10,6 +10,7 @@ def track():
     state=get_state()
     later=next((d for d in state['dates'] if d>DAY),None)
     bars=load('模拟柱',later+'-'+TIMES[0]) if later else {}
+    close=load('模拟柱',DAY+'-'+TIMES[-1]) if get('行情'+DAY)['count']==48 else {}
     result=[]
     for row in state['rows']:
         key=row[0]
@@ -27,9 +28,12 @@ def track():
             net=None
             if sell and sell['qty']==sum(x['qty'] for x in buys) and not get('行情'+sell['day'])['actions'].get(k):
                 net=round(sell['price']*sell['qty']-sell['fee']-cost,2)
+            final=close.get(k)
+            mark=final[3] if final and final[4] else None
             result.append([key,k,e['route'],e['cause'],TIMES[events[e['signal']]['index']],e['position']['price'],
                            opening,gap,sell['day']+' '+TIMES[sell['index']] if sell else '待成交',
-                           sell['price'] if sell else None,net])
+                           sell['price'] if sell else None,net,mark,
+                           round(100*(mark/e['position']['price']-1),2) if mark else None])
     if len(result)!=29 or len({(r[0],r[1]) for r in result})!=29:raise ValueError('冻结样本不匹配')
     return dict(day=DAY,next=later,rows=result)
 

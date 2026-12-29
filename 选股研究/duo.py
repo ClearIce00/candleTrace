@@ -13,12 +13,12 @@ PLANS={'原预算':{},**{str(n):dict(allocation=n) for n in (10,20,30)},
        '动态':dict(allocation=20,reduce=True),'相对强度':dict(relative_rank=True)}
 
 
-def read(tag):
-    with gzip.open(OUT/(tag+'.gz'),'rt',encoding='utf8') as f:
+def read(tag,folder=OUT):
+    with gzip.open(folder/(tag+'.gz'),'rt',encoding='utf8') as f:
         return json.load(f)
 
 
-def part(a,b,prior,data=None):
+def part(a,b,prior,data=None,*,plans=None,folder=OUT):
 
     if b==EXTRA_DAY:
         from live_feed import Tape
@@ -35,11 +35,11 @@ def part(a,b,prior,data=None):
         market,_,daily,cash,factors,_,_=data
         days=[(d,[x for x in p if x[0] in ('S7','S8')] if market_ok('regime',factors[d][0],state) else [],state)
               for d,p,state in daily]
-    old=read(prior) if prior else {}
+    old=read(prior,folder) if prior else {}
     result={}
     for s in ('S7','S8','S78'):
         seq=[(d,[x for x in p if x[0]==s or s=='S78'],state) for d,p,state in days]
-        for label,options in PLANS.items():
+        for label,options in (PLANS if plans is None else plans.get(s,{})).items():
             key=s+'-'+label
             ledger={}
             cfg=dict(options,three_only=True,audit=True,ledger=ledger,cooldown=5 if s=='S8' else 0)
@@ -56,8 +56,8 @@ def part(a,b,prior,data=None):
                 f.append(round((price-bar[0])*(1 if side=='买' else -1)*qty,6))
             result[key]=dict(ledger=ledger,curve=curve,fills=fills,next=seq[-1])
             print(b,key,stats,flush=True)
-    OUT.mkdir(exist_ok=True)
-    with gzip.open(OUT/(b+'.gz'),'wt',encoding='utf8') as f:
+    folder.mkdir(exist_ok=True)
+    with gzip.open(folder/(b+'.gz'),'wt',encoding='utf8') as f:
         json.dump(result,f,ensure_ascii=False,allow_nan=False)
 
 

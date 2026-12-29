@@ -81,6 +81,17 @@ def walk(rows):
     return tests
 
 
+def metrics(c,f):
+    result={'全期':summarize(c,f,CASH)}
+    for period in ['2024起',*map(str,YEARS)]:
+        start=int(period[:4])
+        end=2026 if period.endswith('起') else start
+        part=[x for x in c if start<=int(x[1][:4])<=end]
+        initial=next((x[2] for x in reversed(c) if int(x[1][:4])<start),CASH)
+        result[period]=summarize(part,[x for x in f if start<=int(x[1][:4])<=end],initial)
+    return result
+
+
 def build(extra=None):
     if extra is None:extra=(OUT/(EXTRA_DAY+'.gz')).exists()
     divs=actions(extra)
@@ -104,16 +115,13 @@ def build(extra=None):
     for k,(c,f) in paths.items():
         if [r[1] for r in c]!=days:raise ValueError('日历不齐')
         verify_limit(c,f)
-        metrics={'全期':summarize(c,f,CASH)}
-        for period in ['2024起',*map(str,YEARS)]:
-            start=int(period[:4])
-            end=2026 if period.endswith('起') else start
-            part=[x for x in c if start<=int(x[1][:4])<=end]
-            initial=next((x[2] for x in reversed(c) if int(x[1][:4])<start),CASH)
-            metrics[period]=summarize(part,[x for x in f if start<=int(x[1][:4])<=end],initial)
-        rows[k]=dict(metrics=metrics,groups=explain(c,f,divs))
+        rows[k]=dict(metrics=metrics(c,f),groups=explain(c,f,divs))
     result=dict(rows=rows,tests=walk(rows),end=days[-1],days=len(days))
     dest=OUT/'研究.json'
+    if dest.exists():
+        prev=json.loads(dest.read_text('utf8'))
+        for field in ('advance','follow'):
+            if field in prev:result[field]=prev[field]
     temp=dest.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),'utf8')
     temp.replace(dest)

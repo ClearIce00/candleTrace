@@ -226,7 +226,7 @@ async function capView(box){
 
 async function duoView(box){
   try{
-    const {rows,tests,end,days}=await getLive('/duo')
+    const {rows,tests,end,days,advance,follow}=await getLive('/duo')
     const keys=Object.keys(rows)
     const num=x=>x.toFixed(2)
     const options=list=>list.map(x=>'<option>'+esc(x)+'</option>').join('')
@@ -235,6 +235,7 @@ async function duoView(box){
       '<p>收益差以同组原预算为基准，动态单独与 20% 比较。回撤为所选区间最大回撤。</p><div id="duoTable" style="max-height:365px;overflow:auto"></div>'+
       '<details open><summary>两年训练，下一年验证 · 固定预算选择</summary><p>仅在 10%、20%、30% 中按两年平均收益减平均最大回撤选取。每年观察被选账户的次年表现，账户各自跨年延续。各折不能拼成实际换仓收益。既往已看过历史，仍有筛选偏差。</p><div id="duoWalk"></div></details>'+
       '<details><summary>全期平仓归因 · 查看大赢家依赖程度</summary><select id="duoKey">'+options(keys)+'</select><div id="duoGroups"></div><p>每组单独剔除最多五笔最大盈利。平仓盈亏含分红、费用和滑点，不含未平仓浮盈。按加仓和退出原因分别分组，不能跨维度相加。加仓发生在走势走强后，组间差异不代表加仓带来的增量收益。</p></details>'
+    if(advance)renderAdvance(box,advance,follow)
     const find=id=>box.querySelector('#'+id)
     const period=find('duoPeriod'),key=find('duoKey')
     function metrics(m){return [num(m.ret),num(m.dd),num(m.use),num(m.cost/10000),m.count,m.empty]}
@@ -255,4 +256,37 @@ async function duoView(box){
     period.onchange()
     key.onchange()
   }catch(e){box.textContent='双策略报告读取失败 · '+e.message}
+}
+
+function renderAdvance(box,{rows,tests,end,matched},follow){
+  const section=document.createElement('div')
+  box.prepend(section)
+  const fmt=x=>x.toFixed(2)
+  const metric=(k,y)=>rows[k].metrics[y]
+  section.innerHTML='<h3>S7 建仓与 S78 恢复 · 独立实验　<select id="advPeriod">'+
+    ['全期','2024起','2022','2023','2024','2025','2026'].map(x=>'<option>'+x+'</option>').join('')+'</select></h3>'+
+    '<p>截至 '+esc(end)+' · S7 对照原预算，S78 对照动态版。试探将首笔从一半降至四分之一。早退检查首三根有效柱，跌破成本、分时均价与20日线则排队退出。递增分两次加仓。恢复版按昨收回撤分 10%、15%、20% 三档。</p>'+
+    '<div id="advTable"></div><details><summary>滚动验证 · 两年训练，下一年验证</summary>'+
+    '<p>每项单独与基线比，按前两年平均收益减平均年内回撤选择，同分保留基线。分数差为实验减基线。各账户连续运行，切换后的年度结果不能直接连乘。</p>'+
+    grid('实验 测试年 训练分差 选中 基线收益% 实验收益% 选中收益% 选中回撤%',tests.map(([k,y,chosen,diff])=>{
+      const base=k.startsWith('S7-')?'S7-原预算':'S78-动态'
+      return [esc(k),y,fmt(diff),esc(chosen),fmt(metric(base,y).ret),fmt(metric(k,y).ret),fmt(metric(chosen,y).ret),fmt(metric(chosen,y).dd)]
+    }))+'</details><details><summary>全期成交与退出归因</summary>'+
+    grid('账户 加仓笔 早退笔 次日首柱卖出/开仓 平仓笔 胜率% 净额元 去前五元',Object.entries(rows).map(([k,r])=>{
+      const g=r.groups.find(x=>x[0]==='全部')
+      return [esc(k),r.adds,r.early,r.opening.join("/"),g[1],fmt(g[2]),fmt(g[5]),fmt(g[6])]
+    }))+'<p>首柱卖出按首次买入的下一交易日首柱成交统计，分母不含最后一天新仓。该时间统计不能直接证明买入当天已触发退出。</p></details><div id="advFollow"></div><hr>'
+  if(matched?.n)section.querySelector('#advTable').insertAdjacentHTML('afterend',
+    '<p>早退同笔比较 · '+matched.n+' 笔同日同柱同价首次买入且无加仓、无除权的交易，提前卖出价更高 '+matched.better+' 笔，更低 '+matched.worse+' 笔。按买入价归一，平均差 '+fmt(matched.mean)+' 个百分点，未扣手续费。账户收益另含换股、仓位与费用影响。</p>')
+  const select=section.querySelector('select')
+  select.onchange=()=>{
+    section.querySelector('#advTable').innerHTML=grid('账户 收益% 最大回撤% 利用率% 成本万 成交笔 空仓日',Object.keys(rows).map(k=>{
+      const m=metric(k,select.value)
+      return [esc(k),fmt(m.ret),fmt(m.dd),fmt(m.use),fmt(m.cost/10000),m.count,m.empty]
+    }))
+  }
+  select.onchange()
+  if(follow)section.querySelector('#advFollow').innerHTML='<details><summary>'+esc(follow.day)+' · T+1 受阻跟踪 · '+follow.rows.length+' 笔 / '+new Set(follow.rows.map(r=>r[1])).size+' 只股票</summary>'+
+    '<p>前32根柱冻结样本，按账户列示，同股不是独立样本。S7 路线的 27 次受阻来自多个版本，当天 S7-regime 没有候选。'+(follow.next?'次日 '+esc(follow.next):'等待下一交易日')+'。缺报价或未成交显示 —。时间为五分钟柱结束标签。</p>'+
+    grid('账户 股票 路线 卖出原因 信号 买价 次日开盘 跳空% 卖出柱 卖价 净损益元',follow.rows.map(r=>r.map(v=>v==null?'—':esc(String(v)))))+'</details>'
 }

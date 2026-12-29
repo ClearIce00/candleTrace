@@ -221,6 +221,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         cap=config["allocation"]
                         if config.get("reduce") and last<=highwater*.95:
                             cap/=2
+                        elif config.get("recover") and last<=highwater*.975:
+                            cap=15
                         risk,total=stop*cap/100,100
                     used = exposure()
                     budget = min(last*cap/100,last*risk/stop,last*total/100-used,cash-5)
@@ -229,9 +231,11 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                             record("受阻", k, "加仓开盘价未超过成本")
                             del order[k]
                             continue
+                        if config.get("ladder") and not held[k].get("steps"):
+                            budget=min(budget,last*min(cap/100,risk/stop)*.25)
                         budget = min(budget,last*min(cap/100,risk/stop)-held[k]["qty"]*o)
                     elif s=="S7":
-                        budget /= 2
+                        budget /= 4 if config.get("probe") else 2
                     qty = floor(budget/(price*(1+commission)*100))*100
                     if qty < (200 if k.startswith(("688","689")) else 100):
                         record("受阻", k, "可用预算不足最小买入量")
@@ -242,6 +246,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         pos["price"]=(pos["price"]*pos["qty"]+qty*price)/(pos["qty"]+qty)
                         pos["qty"]+=qty
                         pos["added"]=True
+                        if config.get("ladder"):
+                            pos["steps"]=pos.get("steps",0)+1
                     else:
                         held[k]=dict(price=price,peak=price,anchor=anchor,ref=p,qty=qty,s=s,age=1,added=False)
                     # 当日新购部分冻结；保守地将整笔合并仓位延至下一日处理。
@@ -279,6 +285,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 x=held[k]
                 avg=amt[k]/vol[k]
                 why=reason(x,bar,avg,i,phase,rules)
+                if config.get("fragile") and not why and x["s"]=="S7" and x["age"]==1:
+                    x["samples"]=x.get("samples",0)+1
+                    if x["samples"]==3 and bar[3]<min(avg,x["price"],bar[10]):
+                        why="首三柱承接失败"
                 mode=config.get("hold")
                 if mode=='sleader' and x['s']!='S6':mode=None
                 if config.get('early') and not why and x['s']=='S6' and x['age']==2:
@@ -350,7 +360,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 if why:
                     order[k]=("卖",x["s"],why,0)
                     record("信号", k, avg=avg, phase=phase)
-                elif (x["s"]=="S7" and not x.get("extension") and allow_buy and not x["added"] and i<46 and i>0
+                elif (x["s"]=="S7" and not config.get("no_add") and not x.get("extension") and allow_buy and (not x["added"] or
+                      (config.get("ladder") and x.get("steps")==1 and x["locked"]!=d and bar[3]>=1.03*x["price"])) and i<46 and i>0
                       and (name!="G" or (bar[3]>=avg and bar[11]>=0))
                       and x["age"]>1 and market[k][i-1][3]<=bar[9]<bar[3] and bar[3]>x["price"]):
                     order[k]=("买","S7","趋势加仓",0)

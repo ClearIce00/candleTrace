@@ -267,6 +267,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         held[k]=dict(price=price,peak=price,anchor=anchor,ref=p,qty=qty,s=s,age=1,added=False)
                     # 当日新购部分冻结；保守地将整笔合并仓位延至下一日处理。
                     held[k]["locked"]=d
+                    if why!="趋势加仓" and (config.get("confirm15") or config.get("add15")):
+                        held[k]["entry_bar"]=i
                 else:
                     if held[k]["locked"]==d:
                         record("受阻", k, "T+1 当日仓位冻结")
@@ -326,6 +328,15 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         and bar[3]>=x["price"]*(1+rules[x["s"]][4]/200)):
                     why="分批止盈"
                     x["sliced"]=True
+                if not why and config.get("open_loss") and x["age"]==2 and i==0 and bar[0]<x["price"]:
+                    why="次日低于成本"
+                if (not why and x["s"]=="S7" and x["age"]==1 and i==x.get("entry_bar",-10)+2
+                        and all(r[4]>0 for r in market[k][i-2:i+1])):
+                    x["positive15"]=bar[3]>x["price"]
+                    if config.get("add15") and allow_buy and i<46 and x["positive15"] and bar[3]>avg:
+                        order[k]=("买","S7","趋势加仓",0)
+                        record("信号",k,avg=avg)
+                        continue
                 mode=config.get("hold")
                 if mode=='sleader' and x['s']!='S6':mode=None
                 if config.get('early') and not why and x['s']=='S6' and x['age']==2:
@@ -399,7 +410,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         x["failed_day"]=True
                     order[k]=("卖",x["s"],why,0)
                     record("信号", k, avg=avg, phase=phase)
-                elif (x["s"]=="S7" and not config.get("no_add") and not x.get("extension") and allow_buy and (not x["added"] or
+                elif (x["s"]=="S7" and not config.get("no_add") and not config.get("add15")
+                      and (not config.get("confirm15") or x.get("positive15"))
+                      and not x.get("extension") and allow_buy and (not x["added"] or
                       (config.get("ladder") and x.get("steps")==1 and x["locked"]!=d and bar[3]>=1.03*x["price"])) and i<46 and i>0
                       and (not config.get("quality_add") or
                            (bar[3]>avg and 100*(bar[3]/bar[6]-1)>bar[11]>=0 and bar[3]>=x["price"]*1.03))

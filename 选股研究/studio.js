@@ -61,7 +61,7 @@ function explainStudy(id,r){
     if(['sizing','climate','ride','sizeclimate','sizeride','climateride','joint','fixed','rangeguard','bearguard','scaleout','atrstop','front','chief'].includes(v))
       variant+=' 两日上涨占比过半且非退潮，均价回踩确认。'+(!['sizing','ride','sizeride'].includes(v)?'五日收益中位数为正。':'')
   }
-  if(group==='生命周期')variant=mods['早退']+r.title
+  if(group==='生命周期'||group==='入场交叉')variant=mods['早退']+r.title
   if(group==='迁移')variant=mods['早退']+(mods[v.slice(2)]||'原始对照。')+' 退出调整仅针对 S7 趋势破坏和首三柱失效，保留成本止损。'
   if(group==='续持')variant=mods['早退']+mods['高开等待']+variant
   if(group==='核心'&&!v.includes('早退'))variant=mods['早退']+variant
@@ -207,13 +207,13 @@ let lifeKey='生命周期/S78-Base',lifeYear='全期',lifePromise,studyTime=''
 async function showLife(panel,rows,pick){
   try{
     lifePromise??=getLive('/library/life')
-    const {end,accounts,records,trials,tests}=await lifePromise
+    const {end,accounts,records,trials,tests,edge}=await lifePromise
     if(!panel.isConnected)return
     const opts=xs=>xs.map(s=>'<option>'+esc(s)+'</option>').join('')
     const ids=Object.keys(accounts).filter(k=>rows[k])
     const group='生命周期/'
     if(!ids.includes(lifeKey))lifeKey=ids[0]
-    panel.innerHTML='<small>P0.8　/　截至 '+end+'　·　仅历史研究</small><h3>交易生命周期</h3>'+
+    panel.innerHTML='<small>P0.8　/　截至 '+end+'　·　仅历史研究</small><section id="edgeStudy"></section><h3>交易生命周期</h3>'+
       '<div class="lifeTools"><select id="lifeKey">'+opts(ids)+'</select><select id="lifeYear">'+opts(['全期','2022','2023','2024','2025','2026'])+'</select><button id="lifeRules">账户规则</button></div>'+
       '<div id="lifeBody"></div><h3>七项独立实验 · 全期对照</h3>'+
       grid('版本 收益 最大回撤 利用率 成本元 成交笔 2024起收益',Object.entries(trials).map(([k,x])=>{
@@ -231,7 +231,7 @@ async function showLife(panel,rows,pick){
       const all=accounts[lifeKey].map(i=>records[i]).filter(r=>lifeYear==='全期'||r[3].startsWith(lifeYear)).reverse()
       const win=all.filter(r=>r[8]>0),loss=all.filter(r=>r[8]<0)
       const complete=all.filter(r=>r[31]!=null&&r[32]!=null)
-      const groups={'全部平仓':all,'买后15分钟走弱且亏损':loss.filter(r=>r[20]<0),'次日低开且亏损':loss.filter(r=>r[23]<r[22]&&r[23]!=null&&r[22]!=null),'卖后5日涨≥5%':all.filter(r=>r[29]>=5),'净亏损':loss,'浮盈转亏':loss.filter(r=>r[10]>0),'浮盈至少5%转亏':loss.filter(r=>r[10]>=5),'10日内涨≥5%':complete.filter(r=>r[31]>=5),'10日内涨≥10%':complete.filter(r=>r[31]>=10),'10日内跌≥5%':complete.filter(r=>r[32]<=-5),'10日内跌≥10%':complete.filter(r=>r[32]<=-10)}
+      const groups={'全部平仓':all,'趋势破坏':all.filter(r=>r[6]==='趋势破坏'),'买后15分钟走弱且亏损':loss.filter(r=>r[20]<0),'次日低开且亏损':loss.filter(r=>r[23]<r[22]&&r[23]!=null&&r[22]!=null),'卖后5日涨≥5%':all.filter(r=>r[29]>=5),'净亏损':loss,'浮盈转亏':loss.filter(r=>r[10]>0),'浮盈至少5%转亏':loss.filter(r=>r[10]>=5),'10日内涨≥5%':complete.filter(r=>r[31]>=5),'10日内涨≥10%':complete.filter(r=>r[31]>=10),'10日内跌≥5%':complete.filter(r=>r[32]<=-5),'10日内跌≥10%':complete.filter(r=>r[32]<=-10)}
       const tile=(s,v)=>'<div><small>'+s+'</small><h2>'+v+'</h2></div>'
       body.innerHTML='<div class="studyRules">'+tile('完整平仓 · 按卖出年',all.length)+tile('盈利 / 亏损',win.length+' / '+loss.length)+tile('净盈亏 · 元',num(all.reduce((s,r)=>s+r[8],0)))+tile('浮盈转亏',groups['浮盈转亏'].length)+'</div>'+
         '<h3>卖后走势 · 完整十日样本 '+complete.length+'</h3>'+
@@ -282,7 +282,70 @@ async function showLife(panel,rows,pick){
       }
       filter.onchange()
     }
+    if(edge)showEdge(edge,records,pick,(g)=>{
+      key.value='入场交叉/S78-Base';year.value='全期';render()
+      const f=$('lifeFilter')
+      f.value=g;f.onchange();f.scrollIntoView({block:'center'})
+    })
     key.onchange=year.onchange=render
     render()
   }catch(e){lifePromise=null;panel.textContent='生命周期加载失败 · '+e.message}
+}
+
+function showEdge(edge,records,pick,openCases){
+  const {summary,detail,rows,tests}=edge
+  const panel=$('edgeStudy'),base='S78-Base',entry='S78-EntryBase'
+  const groups=Object.keys(summary).slice(0,3)
+  const names=Object.keys(rows)
+  const link=k=>pick('入场交叉/'+k,k)
+  const items=Object.entries(detail).map(([i,x])=>[records[i],...x])
+  const subset=g=>items.filter(([,tags])=>tags.includes(g))
+  const cases=groups.map(g=>subset(g))
+  const count=(a,test)=>a.filter(test).length
+  const fmt=x=>x==null?'—':num(x)
+  panel.innerHTML='<h3>P0.8.5　入场与仓位交叉验证</h3><p>全期早退基线 · 三组有重叠，去重后 '+items.length+' 笔。点击分组查看买卖点。所有审计标签只用于事后核查。</p>'+
+    grid('查看分组 交易 亏损 净盈亏元 平均收益% MFE% MAE% 买后15分% 收盘% 次日开盘% 卖后5日% 卖后10日% 持有日',
+      Object.entries(summary).map(([g,r],i)=>[i<3?'<button data-cohort="'+i+'">'+g+'</button>':g,r.n,r.loss,num(r.net),...r.avg.map(fmt)]))+
+    '<div class="studyRules">'+[
+      ['趋势破坏',count(cases[0],([r])=>r[33]===2)+' 笔次日离场，'+count(cases[0],([r])=>r[23]!=null&&r[23]<0)+' 笔次日开盘低于首笔成交价。'],
+      ['浮盈转亏',count(cases[1],([r])=>r[6]==='趋势破坏')+' 笔由趋势破坏退出，'+count(cases[1],x=>x[4]>=5)+' 笔曾在持仓日收盘保有至少 5% 浮盈。'],
+      ['卖后冲高',count(cases[2],x=>x[2]!=null&&x[2]<=3)+' 笔在前三日触及 10%，'+count(cases[2],x=>x[3]<=-5)+' 笔触及前已在先前交易日跌过 5%，'+count(cases[2],([r])=>r[30]>=10)+' 笔第十日仍上涨至少 10%。']
+    ].map(([k,v])=>'<div><small>'+k+'</small><p>'+v+'</p></div>').join('')+'</div>'+
+    '<details><summary>逐笔审计 · 查看重叠、持仓收盘峰值与首次冲高</summary><div id="edgeCases">'+
+    grid('买入日 个股 卖出日 标签 收盘峰值% 首触10%日序 此前最大下跌% 净盈亏元',items.map(([r,tags,hit,low,peak],i)=>[
+      '<button data-casebuy="'+i+'">'+r[1]+'</button>',r[0],'<button data-casesell="'+i+'">'+r[3]+'</button>',tags.join(' / '),fmt(peak),hit??'—',fmt(low),num(r[8])]))+'</div></details>'+
+    '<h3>同一因子的两组实验　<select id="edgeYear">'+['全期','2024起','2022','2023','2024','2025','2026'].map(y=>'<option>'+y+'</option>').join('')+'</select></h3>'+
+    '<p>两组分别以 Base 和 EntryBase 为对照。变化按百分点显示。加仓及开盘退出统计全期成交次数。动态仓位另与固定 20% 比较。</p><div id="edgeTable"></div>'+
+    '<details><summary>收益集中度 · 将最佳交易日收益置零</summary><p>逐账户按收盘净值的日收益排序，其余交易日保持原收益率。只作敏感性分析，不模拟账户重新下单。</p>'+
+    grid('版本 完整收益 去最佳1日 去最佳3日 去最佳5日',names.map(k=>[k,pct(rows[k].metrics['全期'].ret),...rows[k].stress.map(pct)]))+'</details>'+
+    '<details><summary>动态仓位 · 分档天数与实际资金利用率</summary><p>按前一日归档回撤复核，临界值受舍入影响。上限只作用于新增预算，原持仓继续按原退出规则处理。</p>'+
+    grid('账户 单股目标% 交易日 买入笔数 平均利用率%',edge.tiers.map(([k,c,n,b,u])=>[k,c,n,b,fmt(u)]))+'</details>'+
+    '<details><summary>同股、同首笔日期和成交柱配对 · 查看各组变化</summary><p>仅比较两边都已平仓的相同入场，收益差按交易等权。未匹配包含跳过、延后、持仓冲突或未平仓，不能视为规避的亏损。</p>'+
+    grid('账户 分组 匹配 未匹配 收益提高笔 收益差百分点 卖点变化笔',names.flatMap(k=>groups.map(g=>{
+      const [n,win,d,moved]=rows[k].pairs[g]
+      return [k,g,n,summary[g].n-n,win,fmt(d),moved]
+    })))+'</details><details><summary>滚动样本外 · '+tests.length+' 个年度比较</summary><p>按前两年平均收益减回撤选择，同分保留对照。验证年沿用各自原持仓，不能拼接成可交易收益。</p>'+
+    grid('实验 对照 验证年 训练分差 选中 对照收益 实验收益 实验回撤 选中收益',tests.map(([k,y,w,s,c])=>[k,c,y,num(s),w,pct(rows[c].metrics[y].ret),pct(rows[k].metrics[y].ret),fmt(rows[k].metrics[y].dd)+'%',pct(rows[w].metrics[y].ret)]))+'</details><hr>'
+  const year=$('edgeYear')
+  year.onchange=()=>{
+    const m=k=>rows[k].metrics[year.value]
+    const line=(k,c)=>{
+      const a=m(k),b=m(c)
+      return [link(k),c,pct(a.ret),fmt(a.dd),fmt(a.use),fmt(a.cost),fmt(a.ret-b.ret),fmt(a.dd-b.dd),fmt(a.use-b.use),rows[k].adds,rows[k].exits]
+    }
+    $('edgeTable').innerHTML=grid('策略 对照 收益 回撤% 利用率% 成本元 收益变化 回撤变化 利用率变化 加仓 开盘退出',[
+      ...names.map(k=>line(k,k===entry?base:rows[k].base)),
+      ...['S78-','S78-Entry'].map(p=>line(p+'Dynamic',p+'Budget'))])
+  }
+  year.onchange()
+  panel.onclick=e=>{
+    const d=e.target.dataset
+    if(d.cohort!==undefined)openCases(groups[d.cohort])
+    const item=items[d.casebuy??d.casesell]
+    if(item){
+      const r=item[0],j=d.casebuy!==undefined?1:3
+      chosenStudy='入场交叉/'+base;studyTicker=r[0];studyYear='全期';studyDay=r[j];studyTime=r[j+1]
+      view('逐笔复盘')
+    }
+  }
 }

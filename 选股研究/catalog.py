@@ -40,10 +40,17 @@ def candles(tag,wanted,charts,full=False):
                 charts[key][TIMES.index(t)]=ohlc if full else [round(v,3) for v in ohlc[:4]]
 
 
-def build(source=None,end=END):
-    import life
+def groups(end):
+    import edge,life
     folders=FOLDERS.copy()
     if (life.DEST/(end+'.gz')).exists():folders['生命周期']=life.DEST
+    if (edge.DEST/(end+'.gz')).exists():folders['入场交叉']=edge.DEST
+    return folders
+
+
+def build(source=None,end=END):
+    import life,edge
+    folders=groups(end)
     titles=json.loads((HERE.parent/'docs'/'cap.json').read_text('utf8'))['titles']
     paths=defaultdict(lambda:([],[]))
     charts={}
@@ -71,7 +78,20 @@ def build(source=None,end=END):
     rows={}
     for (group,k),(c,f) in paths.items():
         nodes=[[d,t,code,side,qty,price,'成交柱 '+t,why,None,route] for _,d,t,code,side,route,qty,price,fee,why,slip in f]
-        rows[group+'/'+k]=dict(title=titles.get(k,k) if group=='三股' else life.OPTIONS[k[4:]][1] if group=='生命周期' else k,metrics=metrics(c,f),
+        title=titles.get(k,k) if group=='三股' else k
+        if group=='生命周期':title=life.OPTIONS[k[4:]][1]
+        if group=='入场交叉':
+            title=edge.note(k)
+            for node in nodes:
+                if node[7]=='趋势加仓' and k.endswith('Add15'):
+                    node[7]='买后15分钟站上成本与当日均价，次柱盈利加仓'
+                elif node[7]=='趋势加仓' and k.endswith('Confirm'):
+                    node[7]='买后15分钟通过确认，后续盈利上穿五日线加仓'
+                elif node[7]=='首次确认' and 'Entry' in k:
+                    node[7]='首次确认，信号柱涨幅超过行业'
+                elif node[7]=='趋势破坏' and k.endswith('Double'):
+                    node[7]='连续两柱跌破二十日线的98%'
+        rows[group+'/'+k]=dict(title=title,metrics=metrics(c,f),
                                nodes=nodes,end=c[-1][1])
     save('catalog',rows)
     print(len(rows),flush=True)

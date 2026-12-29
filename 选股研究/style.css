@@ -100,3 +100,7 @@ dialog::backdrop{background:#030914bf}dialog .scroll{max-height:55vh;overflow:au
 .lifeTools{display:flex;flex-wrap:wrap;gap:10px}
 #lifeList .scroll{max-height:360px}
 #lifePanel hr{margin:32px 0;border:none;border-top:1px solid #30465c}
+
+#edgeStudy details{margin:14px 0}
+#edgeStudy .scroll{max-height:420px}
+#edgeStudy hr{margin:26px 0;border:none;border-top:1px solid #30465c}

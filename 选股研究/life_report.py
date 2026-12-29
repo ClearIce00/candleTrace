@@ -6,7 +6,7 @@ from duo import TAGS,EXTRA_DAY,ROOT,HERE,read,TIMES
 from core_run import END
 from duo_report import actions,metrics,CASH
 from advance_report import walk
-from life import DEST,OPTIONS
+from life import OPTIONS
 import catalog
 
 BASE='S78-Base'
@@ -48,10 +48,11 @@ def dataset(end):
     divs=actions(end>=EXTRA_DAY)
     if end==END:divs[end]=load('模拟','行情'+end)['actions']
     paths=defaultdict(lambda:([],[]))
+    folders=catalog.groups(end)
     for tag in tags:
-        for group,folder in {**catalog.FOLDERS,'生命周期':DEST}.items():
+        for group,folder in folders.items():
             if not (folder/(tag+'.gz')).exists():
-                if tag in TAGS or group=='生命周期':raise ValueError('缺分区 '+tag+group)
+                if tag in TAGS or group in ('生命周期','入场交叉'):raise ValueError('缺分区 '+tag+group)
                 continue
             for k,r in read(tag,folder).items():
                 if group=='三股':r=r['arms'][1]
@@ -81,7 +82,7 @@ def dataset(end):
             fills.append([k,d,t,code,side,route,q,p,round(fee,2),why])
         paths['ZD/'+k]=([[None,d] for d in dates],fills)
     books={k:list(pairs(c,f,divs)) for k,(c,f) in paths.items()}
-    return dates,divs,books,trials,{(f[1],f[3]) for _,fills in paths.values() for f in fills}
+    return dates,divs,books,trials,paths,{(f[1],f[3]) for _,fills in paths.values() for f in fills}
 
 
 def prices(dates,books,nodes):
@@ -219,7 +220,7 @@ def diagnose(legs,dates,ix,divs,bars,daily):
 
 
 def build(end=END):
-    dates,divs,books,trials,nodes=dataset(end)
+    dates,divs,books,trials,paths,nodes=dataset(end)
     bars,daily=prices(dates,books,nodes)
     ix={d:i for i,d in enumerate(dates)}
     records=[]
@@ -228,9 +229,13 @@ def build(end=END):
         records.append(diagnose([(None,*f) for f in key],dates,ix,divs,bars,daily))
         return len(records)-1
     accounts={k:[record(tuple(tuple(f[1:10]) for f in legs)) for legs in trades] for k,trades in books.items()}
+    extra={}
+    if '入场交叉/'+BASE in paths:
+        from edge_report import audit
+        extra['edge']=audit(paths,accounts,records,dates,divs,daily,books)
     catalog.build(bars,end)
     catalog.save('life',dict(end=end,accounts=accounts,records=records,trials=trials,
-                             tests=walk(trials,lambda k:BASE)))
+                             tests=walk(trials,lambda k:BASE),**extra))
     print('账户、平仓、去重路径',len(accounts),sum(map(len,accounts.values())),len(records))
 
 

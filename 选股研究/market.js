@@ -226,7 +226,7 @@ async function capView(box){
 
 async function duoView(box){
   try{
-    const {rows,tests,end,days,advance,follow,cross,core}=await getLive('/duo')
+    const {rows,tests,end,days,advance,follow,cross,core,runner,zd}=await getLive('/duo')
     const keys=Object.keys(rows)
     const num=x=>x.toFixed(2)
     const options=list=>list.map(x=>'<option>'+esc(x)+'</option>').join('')
@@ -238,6 +238,8 @@ async function duoView(box){
     if(advance)renderAdvance(box,advance,follow)
     if(cross)renderCross(box,cross)
     if(core)renderCross(box,core,true)
+    if(runner)renderCross(box,runner,'runner')
+    if(zd)renderZD(box,zd)
     const find=id=>box.querySelector('#'+id)
     const period=find('duoPeriod'),key=find('duoKey')
     function metrics(m){return [num(m.ret),num(m.dd),num(m.use),num(m.cost/10000),m.count,m.empty]}
@@ -296,27 +298,95 @@ function renderAdvance(box,{rows,tests,end,matched},follow){
 function renderCross(box,{rows,end,tests},core=false){
   const section=document.createElement('div')
   box.prepend(section)
+  const runner=core==='runner'
+  const id=runner?'runner':core?'core':'cross'
   const value=n=>n.toFixed(2)
   const get=(k,y)=>rows[k].metrics[y]
-  section.innerHTML='<h3>'+(core?'核心组合 · 高低开与回踩':'早退交叉实验')+'　<select id="'+(core?'corePeriod':'crossPeriod')+'">'+
+  section.innerHTML='<h3>'+(runner?'高开等待 · 首仓、续持与风险预算':core?'核心组合 · 高低开与回踩':'早退交叉实验')+'　<select id="'+id+'Period'+'">'+
     ['全期','2024起','2022','2023','2024','2025','2026'].map(x=>'<option>'+x+'</option>').join('')+'</select></h3>'+
-    (core?'<p>截至 '+esc(end)+' · 两组均启用早退。低开与高开（含平开）分组等待15分钟。缩量要求信号柱成交量低于前三柱平均，贴线要求收盘不超过20日线的101%。</p>':'<p>截至 '+esc(end)+' · 独立账户每户三席。确认加仓要求浮盈 ≥ 3%、站上均价并跑赢非负行业。承接要求入场前三柱含信号柱收盘不降、末柱收阳。等待版将首日趋势破坏或早退的次日卖出延后 15 分钟，开盘已亏 7% 时提前放行。</p>')+
-    '<div id="'+(core?'coreTable':'crossTable')+'" style="max-height:450px;overflow:auto"></div>'+
-    '<details open><summary>次日卖出时机 · 全期同笔比较</summary>'+
-    grid('实验 配对数 延后更高 延后更低 平均卖价差%',Object.entries(rows).filter(([,r])=>r.timing).map(([k,{timing:t}])=>
+    (runner?'<p>截至 '+esc(end)+' · 均含平开等待。固定沿用原预算，动态单股上限20%，回撤达5%后新单上限减半。单次表示禁用趋势加仓。七五将 S7 首仓由预算的50%调至75%。分时版失守开盘价或均价提前退出，续持版尾盘复核趋势，移动版使用14柱、3倍 ATR，限险版单股止损预算上限0.8%。</p>':core?'<p>截至 '+esc(end)+' · 两组均启用早退。低开与高开（含平开）分组等待15分钟。缩量要求信号柱成交量低于前三柱平均，贴线要求收盘不超过20日线的101%。</p>':'<p>截至 '+esc(end)+' · 独立账户每户三席。确认加仓要求浮盈 ≥ 3%、站上均价并跑赢非负行业。承接要求入场前三柱含信号柱收盘不降、末柱收阳。等待版将首日趋势破坏或早退的次日卖出延后 15 分钟，开盘已亏 7% 时提前放行。</p>')+
+    '<div id="'+id+'Table'+'" style="max-height:450px;overflow:auto"></div>'+
+    '<details open><summary>'+(runner?'退出改变的交易 · 全期配对':'次日卖出时机 · 全期同笔比较')+'</summary>'+
+    grid(runner?'实验 配对数 卖价更高 卖价更低 平均卖价差%':'实验 配对数 延后更高 延后更低 平均卖价差%',Object.entries(rows).filter(([,r])=>r.timing).map(([k,{timing:t}])=>
       [esc(k),t.n,t.up,t.down,t.avg==null?'—':value(t.avg)]))+
-    '<p>同一股票同柱同价开仓、未加仓、退出原因相同，次日首柱与第四柱分别成交。比较模拟卖价，未扣费用，不含无法配对的交易。</p></details>'+
+    (runner?'<p>同股同柱同价首买且未加仓，剔除期间除权除息。仅统计卖出日或价格变化的配对，未扣费用。账户收益还受后续开仓路径影响。</p></details>':'<p>同一股票同柱同价开仓、未加仓、退出原因相同，次日首柱与第四柱分别成交。比较模拟卖价，未扣费用，不含无法配对的交易。</p></details>')+
     '<details><summary>两年训练，下一年验证 · '+tests.length+' 组</summary>'+
     '<p>每项只与表中直接对照比较。训练分为两年平均收益减平均年内最大回撤，同分选对照。选中收益与回撤取对应独立账户测试年数据，不能跨账户连乘。</p>'+
     grid('实验 测试年 训练分差 选中 对照收益% 实验收益% 选中收益% 选中回撤%',tests.map(([k,y,chosen,diff])=>
       [esc(k),y,value(diff),esc(chosen),value(get(rows[k].base,y).ret),value(get(k,y).ret),value(get(chosen,y).ret),value(get(chosen,y).dd)]))+'</details><hr>'
   const select=section.querySelector('select')
   select.onchange=()=>{
-    section.querySelector(core?'#coreTable':'#crossTable').innerHTML=grid('实验 直接对照 收益% 收益差(点) 最大回撤% 回撤差(点) 利用率% 成本万 成交笔',
+    section.querySelector('#'+id+'Table').innerHTML=grid('实验 直接对照 收益% 收益差(点) 最大回撤% 回撤差(点) 利用率% 成本万 成交笔',
       Object.entries(rows).map(([k,r])=>{
         const m=get(k,select.value),b=get(r.base,select.value)
         return [esc(k),k===r.base?'—':esc(r.base),value(m.ret),value(m.ret-b.ret),value(m.dd),value(m.dd-b.dd),value(m.use),value(m.cost/10000),m.count]
       }))
   }
   select.onchange()
+}
+
+// 全部节点使用成交日的真实五分钟柱。信号和成交时间分开显示。
+function renderZD(box,z){
+  const panel=document.createElement('section')
+  box.prepend(panel)
+  const {rows,charts,times}=z
+  const opts=xs=>xs.map(x=>'<option>'+esc(x)+'</option>').join('')
+  const keys=Object.keys(rows).filter(k=>rows[k].nodes).reverse()
+  const num=x=>x.toFixed(2)
+  panel.innerHTML='<h3>ZD 2.0 · 周期强者先手　<select id="zdPeriod">'+opts(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></h3>'+
+    '<p>2022-01-04 至 '+esc(z.end)+' · '+z.days+' 日，候选非空 '+z.coverage+' 日。题材采用近20日涨停原因代理，非完整历史成分。缺报 '+z.missing.length+' 日，次日不新选。</p>'+
+    '<p>Base 昨五日线、持有最多五日、卖后冷却五日。Entry 动态估算五或十日线，Hold 强势延至八日，ReEntry 最早次日再入。统一版合并三项。单股上限15%，最多三股。</p>'+
+    '<div id="zdStats"></div><details><summary>两年训练 · 次年样本外验证</summary><p>前两年平均收益减回撤高者胜，同分留对照。Base 对比 S78 早退，其余对比 Base。独立账户按年取值，不拼接。</p>'+
+    grid('实验 年份 对照 训练分差 选中 实验收益% 对照收益% 选中收益% 选中回撤%',z.tests.map(([k,y,p,d])=>{
+      const b=rows[k].base,m=rows[p].metrics[y]
+      return [esc(k),y,esc(b),num(d),esc(p),num(rows[k].metrics[y].ret),num(rows[b].metrics[y].ret),num(m.ret),num(m.dd)]
+    }))+'</details><h4>五分钟成交回放　<select id="zdKey">'+opts(keys)+'</select>　<input id="zdFilter" placeholder="按代码筛选" size="10"></h4>'+
+    '<div id="zdPlot"></div><div id="zdTrades" style="max-height:250px;overflow:auto"></div><hr>'
+  const q=id=>panel.querySelector('#zd'+id)
+  function draw(n){
+    if(!n){q('Plot').textContent='当前范围没有成交';return}
+    const [d,t,k,side,qty,price,stamp,why,stop,route]=n
+    const bars=charts[d+k],valid=bars.filter(Boolean)
+    const hi=Math.max(price,stop,...valid.map(r=>r[1])),lo=Math.min(price,stop,...valid.map(r=>r[2]))
+    const y=v=>188-148*(v-lo)/Math.max(.01,hi-lo)
+    const x=i=>64+i*15,j=times.indexOf(t),color=side==='买'?'#da4343':'#008e72'
+    const svg=bars.map((r,i)=>{
+      if(!r)return ''
+      const [o,h,l,c]=r,col=c>=o?'#da4343':'#008e72'
+      return '<g stroke="'+col+'" fill="'+col+'"><title>'+times[i]+' 开高低收 '+r.join(' / ')+'</title><path d="M'+x(i)+' '+y(h)+'V'+y(l)+'"/><rect x="'+(x(i)-4)+'" y="'+y(Math.max(o,c))+'" width="8" height="'+Math.max(1,Math.abs(y(o)-y(c)))+'"/></g>'
+    }).join('')
+    q('Plot').innerHTML='<b>'+esc(d+' · '+k+' · '+route+' · '+side+' '+qty+'股 × '+price+'元')+'</b><p>信号柱 '+esc(stamp)+' → 成交柱 '+esc(d+' '+t)+'（柱尾标时，柱开撮合） · 失效线 '+stop+'<br>'+esc(why)+'</p>'+
+      '<svg viewBox="0 0 800 220" width="100%" style="max-height:300px" fill="currentColor">'+svg+
+      '<path stroke="currentColor" stroke-dasharray="5 5" d="M55 '+y(stop)+'H790"/><text y="42">'+num(hi)+'</text><text y="190">'+num(lo)+'</text>'+
+      '<g fill="'+color+'"><circle cx="'+x(j)+'" cy="'+y(price)+'" r="6" stroke="white"/><text x="'+(x(j)-8)+'" y="23">'+side+'</text><path stroke="'+color+'" d="M'+x(j)+' 26V'+y(price)+'"/></g>'+
+      [0,11,23,35,47].map(i=>'<text x="'+(x(i)-18)+'" y="215">'+times[i]+'</text>').join('')+'</svg>'
+  }
+  function update(){
+    const p=q('Period').value
+    q('Stats').innerHTML=grid('账户 收益% 最大回撤% 利用率% 成本万 成交数 全期准入',Object.entries(rows).map(([k,r])=>{
+      const m=r.metrics[p]
+      return [esc(k),num(m.ret),num(m.dd),num(m.use),num(m.cost/1e4),m.count,r.nodes?(r.passed?'通过':'未通过'):'参照']
+    }))
+    const selected=rows[q('Key').value]
+    const held=new Map()
+    let closed=0,early=0
+    for(const [day,,code,side,,,stamp] of selected.nodes){
+      if(side==='买')held.set(code,day)
+      else{
+        closed++
+        if(held.get(code)===stamp.slice(0,10))early++
+        held.delete(code)
+      }
+    }
+    q('Stats').insertAdjacentHTML('beforeend','<p>全期诊断 · '+esc(q('Key').value)+' 已平仓 '+closed+' 笔，其中 '+early+' 笔买入当天即触发退出，受 T+1 限制延后成交。下表含费用及分红。</p>'+
+      grid('路线 平仓 胜率% 净盈亏元',selected.groups.filter(r=>r[0]==='全部'||r[0].endsWith('未加仓')).map(r=>[esc(r[0]),r[1],num(r[2]),num(r[5])])))
+    const list=rows[q('Key').value].nodes.filter(([d,t,k])=>k.includes(q('Filter').value.trim())&&
+      (p==='全期'||(p==='2024起'?d>='2024':d.startsWith(p)))).reverse()
+    q('Trades').innerHTML=grid('查看 日期 柱尾 股票 方向 股数 价格 路线',list.map(([d,t,k,s,v,a,,,,r],i)=>
+      ['<button data-zd="'+i+'">查看</button>',esc(d),t,esc(k),esc(s),v,a,esc(r)]))
+    q('Trades').onclick=e=>{if(e.target.dataset.zd!==undefined)draw(list[e.target.dataset.zd])}
+    draw(list[0])
+  }
+  q('Key').onchange=q('Period').onchange=q('Filter').oninput=update
+  update()
 }

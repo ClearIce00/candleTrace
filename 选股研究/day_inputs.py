@@ -4,7 +4,7 @@ from collections import deque,defaultdict
 from statistics import fmean
 from datetime import date
 
-def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra=None):
+def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra=None,observer=None):
     seals={}
     if industry:
         for d,k,t in db.sql(f"select 日期::date,代码,首次封板时间 from {getattr(market,'board_sql',repr(market.source+'/limit_up/'+str(year)+'/*.parquet'))}").fetchall():
@@ -71,6 +71,7 @@ def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra
                     p=last[k]
                     market.refs[j,n]=[p,p*1.1,p*.9,p,p,p,0,0]
         hist.append((current,entries))
+        if observer:observer(hist)
         if j>=-1:
             p,state=select(hist)
             seq.append((d,[x for x in p if (extra and x[0]!='S1原池') or x[0] in (('G',) if industry else ('S3','S7'))],state))

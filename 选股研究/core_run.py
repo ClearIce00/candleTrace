@@ -16,19 +16,29 @@ def run(a,b,prior,data=None):
     part(a,b,prior,data,plans=PLANS,folder=DEST)
 
 
-if __name__=='__main__':
-    if len(sys.argv)>1:run(*sys.argv[1:])
+def execute(script,build,worker=run):
+    if len(sys.argv)>1:worker(*sys.argv[1:])
     else:
         prior=''
         periods=[*windows(FIRST,LAST),('2026-12-19',TAGS[-1])]
         for day in (EXTRA_DAY,END):
             if not (HERE/'全市场'/'模拟'/('行情'+day+'.json.gz')).exists():break
             periods.append((day,day))
-        from cross import DEST as old
-        if any(not (old/(b+'.gz')).exists() for _,b in periods if b!=END):
-            raise SystemExit('需要交叉实验基线，请先运行 py start.py --cross')
+        if script=='runner.py':
+            old=DEST
+            required='core'
+        else:
+            from cross import DEST as old
+            required='cross'
+        if any(not (old/(b+'.gz')).exists() for _,b in periods if b!=END or required=='core'):
+            raise SystemExit('需要前置基线，请先运行 py start.py --'+required)
         for a,b in periods:
-            subprocess.run([sys.executable,'-u',HERE/'core_run.py',a,b,prior],check=True)
+            subprocess.run([sys.executable,'-u',HERE/script,a,b,prior],check=True)
             prior=b
-        from core_report import build
+
         build(prior)
+
+
+if __name__=='__main__':
+    from core_report import build
+    execute('core_run.py',build)

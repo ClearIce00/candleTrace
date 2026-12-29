@@ -42,22 +42,24 @@ def next_open(days,fills):
     return [exits,eligible]
 
 
+def paired_sales(fills):
+    held={}
+    out={}
+    for r in fills:
+        _,day,t,k,side,_,_,price,_,why,_=r
+        if side=='买':
+            held[k]=None if why=='趋势加仓' else (day,t,k,price)
+        else:
+            entry=held.pop(k)
+            if entry:out[entry]=(day,price,why)
+    return out
+
+
 def matched_exits(paths,divs):
     # 仅比较相同首笔入场、无后续加仓和公司行为的离场价格。
-    def pairs(key):
-        held={}
-        out={}
-        for r in paths[key][1]:
-            _,day,t,k,side,_,_,price,_,why,_=r
-            if side=='买':
-                held[k]=None if why=='趋势加仓' else (day,t,k,price)
-            else:
-                entry=held.pop(k)
-                if entry:out[entry]=(day,price,why)
-        return out
-    base=pairs('S7-原预算')
+    base=paired_sales(paths['S7-原预算'][1])
     changes=[]
-    for entry,(day,price,why) in pairs('S7-早退').items():
+    for entry,(day,price,why) in paired_sales(paths['S7-早退'][1]).items():
         if why!='首三柱承接失败' or entry not in base:continue
         old_day,old_price,_=base[entry]
         if any(entry[0]<d<=max(day,old_day) and entry[2] in actions for d,actions in divs.items()):continue

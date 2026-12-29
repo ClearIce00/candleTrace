@@ -202,6 +202,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 if gap_mode and not buy and i<3:
                     opening=market[k][0]
                     wait=opening[4]>0 and ((opening[0]<opening[6])==(gap_mode=="低开"))
+                    if wait and i and config.get("gap_strength"):
+                        # 只使用已经结束的柱，失守开盘价或分时均价即放行。
+                        prev=market[k][i-1]
+                        wait=prev[4]>0 and prev[3]>=max(opening[0],amt[k]/vol[k])
                 if (not buy and s=="S7" and wait and
                     why in ("趋势破坏","首三柱承接失败") and held[k]["age"]==2
                     and held[k].get("failed_day") and i<3 and o>held[k]["price"]*.93):
@@ -233,6 +237,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         elif config.get("recover") and last<=highwater*.975:
                             cap=15
                         risk,total=stop*cap/100,100
+                    if "risk_limit" in config:
+                        risk=min(risk,config["risk_limit"])
                     used = exposure()
                     budget = min(last*cap/100,last*risk/stop,last*total/100-used,cash-5)
                     if why=="趋势加仓":
@@ -244,7 +250,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                             budget=min(budget,last*min(cap/100,risk/stop)*.25)
                         budget = min(budget,last*min(cap/100,risk/stop)-held[k]["qty"]*o)
                     elif s=="S7":
-                        budget /= 4 if config.get("probe") else 2
+                        budget *= config.get("first_fraction",.25 if config.get("probe") else .5)
                     qty = floor(budget/(price*(1+commission)*100))*100
                     if qty < (200 if k.startswith(("688","689")) else 100):
                         record("受阻", k, "可用预算不足最小买入量")

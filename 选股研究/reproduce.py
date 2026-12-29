@@ -25,7 +25,7 @@ class Market:
         return Session(self, self.days.index(d))
 
 
-def inputs(window=None,audit=False):
+def inputs(window=None,audit=False,observer=None):
     begin,end=window or ('2026-07-01','2026-09-30')
     year=int(begin[:4])
     announcements,sectors=snapshot.prepare([year] if window else None)
@@ -82,7 +82,7 @@ def inputs(window=None,audit=False):
         if (d,k) in events:
             x['event']='东财预增下限达到30%'
 
-    daily,cash = prepare(db,year,first,end,dates,start,m.days,idx,m,group,extra)
+    daily,cash = prepare(db,year,first,end,dates,start,m.days,idx,m,group,extra,observer)
     print('加载真实五分钟分区',flush=True)
     shape = (len(m.days),len(idx),48)
     m.raw = np.zeros((*shape,6))

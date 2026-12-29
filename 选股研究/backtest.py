@@ -126,6 +126,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
     previous = None
     last_exit = {}
     resume=config.get("resume")
+    repair=dict((resume or {}).get("repair",{}))
+    add_bars=config.get("add_bars",3)
     if resume:
         cash,last,peak,highwater,worst,count,pause=[resume[k] for k in ("cash","last","peak","highwater","worst","count","pause")]
         held={k:dict(x) for k,x in resume["held"].items()}
@@ -152,6 +154,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
             elif label==name and (not config.get("top") or rank<=config["top"]):
                 routes = note.split()[-1].split("+") if name=="G" else [name]
                 pool[k] = [phase if s=="S5" else s for s in routes]
+        repair_codes=set()
+        if config.get("repair"):
+            repair={k:t for k,t in repair.items() if session-t<=config["repair"]}
+            if watch:
+                for k in sorted(repair):
+                    if k in market.keys():
+                        repair_codes.add(k)
+                        pool.setdefault(k,[])
         active = set(pool)|set(held)
         if active-market.keys():
             raise ValueError(f"{d} 缺行情 {sorted(active-market.keys())[:5]}")
@@ -249,6 +259,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         if config.get("ladder") and not held[k].get("steps"):
                             budget=min(budget,last*min(cap/100,risk/stop)*.25)
                         budget = min(budget,last*min(cap/100,risk/stop)-held[k]["qty"]*o)
+                        if config.get("half_add"):budget*=.5
                     elif s=="S7":
                         budget *= config.get("first_fraction",.25 if config.get("probe") else .5)
                     qty = floor(budget/(price*(1+commission)*100))*100
@@ -267,6 +278,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         held[k]=dict(price=price,peak=price,anchor=anchor,ref=p,qty=qty,s=s,age=1,added=False)
                     # 当日新购部分冻结；保守地将整笔合并仓位延至下一日处理。
                     held[k]["locked"]=d
+                    if config.get("repair") and why!="趋势加仓":
+                        repair.pop(k,None)
+                        held[k]["retry"]=why=="趋势修复重买"
                     if why!="趋势加仓" and (config.get("confirm15") or config.get("add15")):
                         held[k]["entry_bar"]=i
                 else:
@@ -279,6 +293,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         qty=half
                         held[k]["qty"]-=qty
                     else:
+                        if (config.get("repair") and s=="S7" and not held[k].get("retry")
+                                and why in ("成本止损","趋势破坏","首三柱承接失败") and price<held[k]["price"]):
+                            repair[k]=session
                         qty=held.pop(k)["qty"]
                         sold.add(k)
                         last_exit[k]=session
@@ -328,12 +345,20 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         and bar[3]>=x["price"]*(1+rules[x["s"]][4]/200)):
                     why="分批止盈"
                     x["sliced"]=True
+                if not why and (config.get("fade") or config.get("close_fade")) and x["peak"]>=1.05*x["price"] and bar[3]<avg:
+                    if (config.get("fade") and i>=2 and all(r[4]>0 for r in market[k][i-2:i])
+                            and market[k][i-2][3]>market[k][i-1][3]>bar[3] and 100*(bar[3]/bar[6]-1)<bar[11]):
+                        why="盈利趋势衰减"
+                    if config.get("close_fade") and i>=45 and bar[3]<bar[9]:
+                        why="尾盘盈利衰减"
                 if not why and config.get("open_loss") and x["age"]==2 and i==0 and bar[0]<x["price"]:
                     why="次日低于成本"
-                if (not why and x["s"]=="S7" and x["age"]==1 and i==x.get("entry_bar",-10)+2
-                        and all(r[4]>0 for r in market[k][i-2:i+1])):
+                if (not why and x["s"]=="S7" and x["age"]==1 and i==x.get("entry_bar",-10)+add_bars-1
+                        and all(r[4]>0 for r in market[k][i-add_bars+1:i+1])):
                     x["positive15"]=bar[3]>x["price"]
-                    if config.get("add15") and allow_buy and i<46 and x["positive15"] and bar[3]>avg:
+                    if (config.get("add15") and allow_buy and i<46 and x["positive15"] and bar[3]>avg
+                            and (not config.get("add_volume") or 2*bar[4]>market[k][i-1][4]+market[k][i-2][4])
+                            and (not config.get("add_relative") or 100*(bar[3]/bar[6]-1)>bar[11]>=0)):
                         order[k]=("买","S7","趋势加仓",0)
                         record("信号",k,avg=avg)
                         continue
@@ -470,6 +495,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                                 note=next(text for label,_,code,text in watch if label==(s if name=="S78" else name) and code==k)
                                 record("信号", k, note=note, selected=str(yesterday), avg=avg)
                             break
+                    if k in repair_codes and k not in order and 3<=i<46:
+                        bar=seq[i]
+                        recent=seq[i-3:i]
+                        if (all(r[4]>0 for r in recent) and 3*bar[4]>sum(r[4] for r in recent)
+                                and bar[3]>max(avg,bar[10],max(r[1] for r in recent))
+                                and 100*(bar[3]/bar[6]-1)>bar[11]>=0):
+                            order[k]=("买","S7","趋势修复重买",bar[2])
+                            record("信号",k,avg=avg)
         for k,x in held.items():
             x["mark"]=market[k][limit-1][3]
         nav=cash+sum(x["qty"]*x["mark"] for x in held.values())
@@ -489,6 +522,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
         curve.writerow([name,d,round(nav,2),round(cash,2),len(held),round((1-nav/highwater)*100,4),pause,
                         "|".join(sorted(order))])
     if "ledger" in config:
+        if config.get("repair"):config["ledger"]["repair"]=repair
         config["ledger"].update(held=held,pending=order,cash=cash,pause=pause,last_exit=last_exit,last=last,peak=peak,
                                 highwater=highwater,worst=worst,count=count,session=session)
     if previous is None or next(stream,None) is not None:

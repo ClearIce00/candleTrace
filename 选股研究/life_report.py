@@ -52,7 +52,7 @@ def dataset(end):
     for tag in tags:
         for group,folder in folders.items():
             if not (folder/(tag+'.gz')).exists():
-                if tag in TAGS or group in ('生命周期','入场交叉'):raise ValueError('缺分区 '+tag+group)
+                if tag in TAGS or group in ('生命周期','入场交叉','加仓研究'):raise ValueError('缺分区 '+tag+group)
                 continue
             for k,r in read(tag,folder).items():
                 if group=='三股':r=r['arms'][1]
@@ -233,6 +233,9 @@ def build(end=END):
     if '入场交叉/'+BASE in paths:
         from edge_report import audit
         extra['edge']=audit(paths,accounts,records,dates,divs,daily,books)
+    if '加仓研究/S78-Add15' in paths:
+        from timing import compare
+        extra['timing']=compare(paths,dates)
     catalog.build(bars,end)
     catalog.save('life',dict(end=end,accounts=accounts,records=records,trials=trials,
                              tests=walk(trials,lambda k:BASE),**extra))

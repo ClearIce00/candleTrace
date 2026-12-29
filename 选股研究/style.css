@@ -104,3 +104,7 @@ dialog::backdrop{background:#030914bf}dialog .scroll{max-height:55vh;overflow:au
 #edgeStudy details{margin:14px 0}
 #edgeStudy .scroll{max-height:420px}
 #edgeStudy hr{margin:26px 0;border:none;border-top:1px solid #30465c}
+
+#timingStudy details{margin:14px 0}
+#timingStudy .scroll{max-height:480px}
+#timingStudy hr{margin:26px 0;border:none;border-top:1px solid #30465c}

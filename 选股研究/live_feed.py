@@ -252,6 +252,12 @@ def loop():
         except Exception as exc:
             traceback.print_exc()
             msg+=' · 核心观察待重试 '+str(exc)[:90]
+        try:
+            from core_live import sync_timing
+            sync_timing()
+        except Exception as exc:
+            traceback.print_exc()
+            msg+=' · 加仓观察待重试 '+str(exc)[:90]
         write('模拟','心跳',dict(time=now().isoformat(timespec='seconds'),message=msg))
         time.sleep(15 if session(now()) else 45)
 if __name__=='__main__':loop()

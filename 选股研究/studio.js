@@ -61,7 +61,7 @@ function explainStudy(id,r){
     if(['sizing','climate','ride','sizeclimate','sizeride','climateride','joint','fixed','rangeguard','bearguard','scaleout','atrstop','front','chief'].includes(v))
       variant+=' 两日上涨占比过半且非退潮，均价回踩确认。'+(!['sizing','ride','sizeride'].includes(v)?'五日收益中位数为正。':'')
   }
-  if(group==='生命周期'||group==='入场交叉')variant=mods['早退']+r.title
+  if(group==='生命周期'||group==='入场交叉'||group==='加仓研究')variant=mods['早退']+r.title
   if(group==='迁移')variant=mods['早退']+(mods[v.slice(2)]||'原始对照。')+' 退出调整仅针对 S7 趋势破坏和首三柱失效，保留成本止损。'
   if(group==='续持')variant=mods['早退']+mods['高开等待']+variant
   if(group==='核心'&&!v.includes('早退'))variant=mods['早退']+variant
@@ -207,13 +207,13 @@ let lifeKey='生命周期/S78-Base',lifeYear='全期',lifePromise,studyTime=''
 async function showLife(panel,rows,pick){
   try{
     lifePromise??=getLive('/library/life')
-    const {end,accounts,records,trials,tests,edge}=await lifePromise
+    const {end,accounts,records,trials,tests,edge,timing}=await lifePromise
     if(!panel.isConnected)return
     const opts=xs=>xs.map(s=>'<option>'+esc(s)+'</option>').join('')
     const ids=Object.keys(accounts).filter(k=>rows[k])
     const group='生命周期/'
     if(!ids.includes(lifeKey))lifeKey=ids[0]
-    panel.innerHTML='<small>P0.8　/　截至 '+end+'　·　仅历史研究</small><section id="edgeStudy"></section><h3>交易生命周期</h3>'+
+    panel.innerHTML='<small>P0.8　/　截至 '+end+'　·　仅历史研究</small><section id="timingStudy"></section><section id="edgeStudy"></section><h3>交易生命周期</h3>'+
       '<div class="lifeTools"><select id="lifeKey">'+opts(ids)+'</select><select id="lifeYear">'+opts(['全期','2022','2023','2024','2025','2026'])+'</select><button id="lifeRules">账户规则</button></div>'+
       '<div id="lifeBody"></div><h3>七项独立实验 · 全期对照</h3>'+
       grid('版本 收益 最大回撤 利用率 成本元 成交笔 2024起收益',Object.entries(trials).map(([k,x])=>{
@@ -282,6 +282,7 @@ async function showLife(panel,rows,pick){
       }
       filter.onchange()
     }
+    if(timing)showTiming(timing,pick)
     if(edge)showEdge(edge,records,pick,(g)=>{
       key.value='入场交叉/S78-Base';year.value='全期';render()
       const f=$('lifeFilter')
@@ -348,4 +349,37 @@ function showEdge(edge,records,pick,openCases){
       view('逐笔复盘')
     }
   }
+}
+
+function showTiming({rows,tests},pick){
+  const host=$('timingStudy')
+  const cohorts=['S78-','S78-Entry']
+  const link=k=>pick('加仓研究/'+k,k)
+  const options=xs=>xs.map(x=>'<option>'+x+'</option>').join('')
+  host.innerHTML='<small>P0.8.6　/　同一路线以 Add15 为对照</small><h3>加仓时间、预算与退出</h3>'+
+    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部'])+'</select>'+
+    '<select id="timingYear">'+options(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></div>'+
+    '<p>切换期间查看收益、回撤和资金利用率。点击账户进入规则与 K 线。差值为相对同路线基准的百分点，负回撤差表示回撤减小。</p>'+
+    '<div id="timingTable"></div><h3>加仓时间敏感性 · 全期</h3>'+
+    grid('确认时间 早退收益 回撤% 利用率% Entry收益 回撤% 利用率%',[10,15,20,30].map(n=>[n+' 分钟',...cohorts.flatMap(p=>{
+      const m=rows[p+'Add'+n].metrics['全期']
+      return [pct(m.ret),num(m.dd),num(m.use)]
+    })]))+
+    '<details><summary>操作次数与成本压力 · 全期</summary><p>加倍成本近似用原始成本再扣一次。去最佳五日将这五个交易日收益置零。两项均不重新撮合。</p>'+
+    grid('版本 加仓 重买 衰减退出 原收益 加倍成本 去最佳五日',Object.entries(rows).map(([k,r])=>[k,r.adds,r.repair,r.fade,pct(r.metrics['全期'].ret),pct(r.drag),pct(r.stress)]))+'</details>'+
+    '<details><summary>滚动样本外 · '+tests.length+' 次年度比较</summary><p>用前两年平均收益减回撤择优，同分保留对应基准。次年展示各自连续账户结果。多次研究的历史数据不能替代未来验证。</p>'+
+    grid('版本 对照 验证年 训练分差 选中 基线收益 实验收益 实验回撤 选中收益',tests.map(([k,y,w,d])=>{
+      const r=rows[k],m=r.metrics[y]
+      return [k,r.base,y,num(d),w,pct(rows[r.base].metrics[y].ret),pct(m.ret),num(m.dd),pct(rows[w].metrics[y].ret)]
+    }))+'</details><hr>'
+  const group=$('timingFamily'),year=$('timingYear')
+  function draw(){
+    const items=Object.entries(rows).filter(([,r])=>group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
+    $('timingTable').innerHTML=grid('策略 收益 回撤% 利用率% 成本元 收益差 回撤差 利用率差 成交笔',items.map(([k,r])=>{
+      const m=r.metrics[year.value],b=rows[r.base].metrics[year.value]
+      return [link(k),pct(m.ret),num(m.dd),num(m.use),num(m.cost),num(m.ret-b.ret),num(m.dd-b.dd),num(m.use-b.use),m.count]
+    }))
+  }
+  group.onchange=year.onchange=draw
+  draw()
 }

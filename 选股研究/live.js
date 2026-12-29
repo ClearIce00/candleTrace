@@ -226,7 +226,7 @@ async function liveView(box){
   clearTimeout(liveTimer)
   const active=()=>page==='实时模拟'&&request===liveRequest
   box.innerHTML='<section><h3>沪深京 · 行情监控 <small id="feedState">连接中</small><span class="space"></span><button id="poll">刷新行情</button></h3><div class="mCards" id="pulse"></div><p id="feedNote"></p></section>'+
-  '<section id="corePanel"></section>'+
+  '<section id="corePanel"></section><section id="timingPlot" hidden></section>'+
   '<section id="pointPanel"><h3>模拟买卖点　<button id="pointScope"></button></h3><div id="pointTable"></div><details><summary>重点名单与历史表现</summary><div id="shortlist"></div></details></section>'+
   '<section><h3>盘中信号　<small id="signalTitle"></small><span class="space"></span><button id="notifyLive"></button></h3><p id="gate"></p><p>跟随下方策略选择，点击股票复盘。信号不代表成交，桌面提醒需保持本页打开。预选不下单。</p><div id="signalList" style="max-height:260px;overflow:auto"></div></section>'+
   '<div class="liveSplit"><section><h3>行情 <input id="ticker" list="quoteList" placeholder="输入名称或六位代码"><datalist id="quoteList"></datalist><button id="findLive">查询</button><span id="priceNow"></span></h3><div id="liveChart"></div><p id="tickerNote"></p></section>'+
@@ -339,7 +339,28 @@ async function liveView(box){
         const state=await getLive('/core').catch(()=>null)
         if(!active())return
         if(state&&state.day!==initial?.day)return liveView(box)
-        $('corePanel').innerHTML=corePanel(state?.core,account)
+        $('corePanel').innerHTML=corePanel(state?.core,account)+corePanel(state?.timing,account,'加仓观察')
+        $('corePanel').onclick=async e=>{
+          const {timingKey,timingIndex}=e.target.dataset
+          if(!timingKey)return
+          const node=state.timing.rows[timingKey].nodes[+timingIndex]
+          const target=$('timingPlot')
+          target.hidden=false
+          target.textContent='读取当日已完成采样柱…'
+          try{
+            const src=await getLive('/stream/'+node[2])
+            if(!active()||!target.isConnected)return
+            const bars=src.intraday[node[0]]
+            if(!bars)throw Error('没有对应交易日的采样柱')
+            const times=bars.map((_,i)=>{
+              const m=(i<24?570:660)+5*(i+1)
+              return String(Math.floor(m/60)).padStart(2,'0')+String(m%60).padStart(2,'0')
+            })
+            tradeChart(target,node,{[node[0]+node[2]]:bars.map(b=>b[4]?b.slice(0,4):null)},times)
+            target.insertAdjacentHTML('afterbegin','<small>'+esc(timingKey)+' · 独立模拟</small>')
+            target.scrollIntoView({block:'center'})
+          }catch(err){target.textContent=err.message}
+        }
         const html=await pointTable(account,x,keys)
         if(!active())return
         $('pointTable').innerHTML=html
@@ -397,16 +418,22 @@ function mergePoints(signals,detail){
   })
 }
 
-function corePanel(core,account){
-  if(!core)return '<h3>独立核心模拟</h3><p>等待首个完整收盘检查点或服务同步。</p>'
+function corePanel(core,account,title='独立核心模拟'){
+  if(!core)return '<h3>'+title+'</h3><p>等待首个完整收盘检查点或服务同步。</p>'
   const behind=core.day!==account.last||core.count>0&&core.count<account.bars
   const events=[]
   const rows=Object.entries(core.rows).map(([key,r])=>{
-    for(const e of r.events)events.push([esc(key),...e.map(x=>esc(String(x)))])
+    let index=0
+    for(const e of r.events){
+      const fill=e[3]==='成交'&&r.nodes?.[index]
+      const label=fill?'<button data-timing-key="'+esc(key)+'" data-timing-index="'+index+'">'+esc(key)+' ↗</button>':esc(key)
+      if(fill)index++
+      events.push([label,...e.map(x=>esc(String(x)))])
+    }
     return [esc(key),num(r.nav),pct(r.ret),num(r.dd)+'%',num(r.cash),r.picks.length,
       esc(Object.keys(r.ledger.held||{}).join('、')||'空仓'),Object.keys(r.ledger.pending||{}).length]
   })
-  return '<h3>独立核心模拟 · '+esc(core.day)+'</h3><p>'+esc(core.start)+' 收盘后独立起算，每户 100 万元。'+
+  return '<h3>'+title+' · '+esc(core.day)+'</h3><p>'+esc(core.start)+' 收盘后独立起算，每户 100 万元。'+
     (behind?'同步中，以下为上次结果':core.count?'已完成 '+core.count+' 柱':'首日等待下一交易日')+'　'+esc(core.warnings.join(' · '))+'</p>'+
     grid('账户 净值 累计收益 当前回撤 现金 候选 持仓 待处理',rows)+
     (events.length?grid('账户 柱末 代码 方向 事件 原因 参考或成交价 说明',events):'<p>暂无当日操作。</p>')

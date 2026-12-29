@@ -24,7 +24,7 @@ def execute(script,build,worker=run):
         for day in (EXTRA_DAY,END):
             if not (HERE/'全市场'/'模拟'/('行情'+day+'.json.gz')).exists():break
             periods.append((day,day))
-        if script in ('runner.py','transfer.py','life.py','edge.py'):
+        if script in ('runner.py','transfer.py','life.py','edge.py','timing.py'):
             old=DEST
             required='core'
         else:
@@ -32,8 +32,10 @@ def execute(script,build,worker=run):
             required='cross'
         if any(not (old/(b+'.gz')).exists() for _,b in periods if b!=END or required=='core'):
             raise SystemExit('需要前置基线，请先运行 py start.py --'+required)
-        if script=='edge.py':
-            import life,transfer
+        if script in ('edge.py','timing.py'):
+            import life,transfer,edge
+            if script=='timing.py' and any(not (edge.DEST/(b+'.gz')).exists() for _,b in periods):
+                raise SystemExit('需要前置对照，请先运行 py start.py --edge')
             for option,folder in [('transfer',transfer.DEST),('life',life.DEST)]:
                 if any(not (folder/(b+'.gz')).exists() for _,b in periods):
                     raise SystemExit('缺少历史对照，请先运行 py start.py --'+option)

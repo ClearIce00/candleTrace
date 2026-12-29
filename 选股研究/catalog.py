@@ -41,15 +41,16 @@ def candles(tag,wanted,charts,full=False):
 
 
 def groups(end):
-    import edge,life
+    import edge,life,timing
     folders=FOLDERS.copy()
     if (life.DEST/(end+'.gz')).exists():folders['生命周期']=life.DEST
     if (edge.DEST/(end+'.gz')).exists():folders['入场交叉']=edge.DEST
+    if (timing.DEST/(end+'.gz')).exists():folders['加仓研究']=timing.DEST
     return folders
 
 
 def build(source=None,end=END):
-    import life,edge
+    import life,edge,timing
     folders=groups(end)
     titles=json.loads((HERE.parent/'docs'/'cap.json').read_text('utf8'))['titles']
     paths=defaultdict(lambda:([],[]))
@@ -80,6 +81,12 @@ def build(source=None,end=END):
         nodes=[[d,t,code,side,qty,price,'成交柱 '+t,why,None,route] for _,d,t,code,side,route,qty,price,fee,why,slip in f]
         title=titles.get(k,k) if group=='三股' else k
         if group=='生命周期':title=life.OPTIONS[k[4:]][1]
+        if group=='加仓研究':
+            title=timing.note(k)
+            for node in nodes:
+                if node[7]=='趋势加仓':
+                    node[7]=str(5*timing.PLANS['S78'][k[4:]].get('add_bars',3))+'分钟确认，下一柱盈利加仓'
+                elif node[7]=='首次确认' and 'Entry' in k:node[7]='首次确认，信号涨幅超过行业'
         if group=='入场交叉':
             title=edge.note(k)
             for node in nodes:

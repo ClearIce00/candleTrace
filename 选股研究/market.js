@@ -336,31 +336,14 @@ function renderZD(box,z){
   panel.innerHTML='<h3>ZD 2.0 · 周期强者先手　<select id="zdPeriod">'+opts(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></h3>'+
     '<p>2022-01-04 至 '+esc(z.end)+' · '+z.days+' 日，候选非空 '+z.coverage+' 日。题材采用近20日涨停原因代理，非完整历史成分。缺报 '+z.missing.length+' 日，次日不新选。</p>'+
     '<p>Base 昨五日线、持有最多五日、卖后冷却五日。Entry 动态估算五或十日线，Hold 强势延至八日，ReEntry 最早次日再入。统一版合并三项。单股上限15%，最多三股。</p>'+
-    '<div id="zdStats"></div><details><summary>两年训练 · 次年样本外验证</summary><p>前两年平均收益减回撤高者胜，同分留对照。Base 对比 S78 早退，其余对比 Base。独立账户按年取值，不拼接。</p>'+
+    '<div id="zdStats"></div><details><summary>两年训练 · 次年样本外验证</summary><p>前两年平均收益减回撤高者胜，同分留对照。Base 对比 S78 早退，四个迁移因子对比统一版，其余对比 Base。独立账户按年取值，不拼接。</p>'+
     grid('实验 年份 对照 训练分差 选中 实验收益% 对照收益% 选中收益% 选中回撤%',z.tests.map(([k,y,p,d])=>{
       const b=rows[k].base,m=rows[p].metrics[y]
       return [esc(k),y,esc(b),num(d),esc(p),num(rows[k].metrics[y].ret),num(rows[b].metrics[y].ret),num(m.ret),num(m.dd)]
     }))+'</details><h4>五分钟成交回放　<select id="zdKey">'+opts(keys)+'</select>　<input id="zdFilter" placeholder="按代码筛选" size="10"></h4>'+
     '<div id="zdPlot"></div><div id="zdTrades" style="max-height:250px;overflow:auto"></div><hr>'
   const q=id=>panel.querySelector('#zd'+id)
-  function draw(n){
-    if(!n){q('Plot').textContent='当前范围没有成交';return}
-    const [d,t,k,side,qty,price,stamp,why,stop,route]=n
-    const bars=charts[d+k],valid=bars.filter(Boolean)
-    const hi=Math.max(price,stop,...valid.map(r=>r[1])),lo=Math.min(price,stop,...valid.map(r=>r[2]))
-    const y=v=>188-148*(v-lo)/Math.max(.01,hi-lo)
-    const x=i=>64+i*15,j=times.indexOf(t),color=side==='买'?'#da4343':'#008e72'
-    const svg=bars.map((r,i)=>{
-      if(!r)return ''
-      const [o,h,l,c]=r,col=c>=o?'#da4343':'#008e72'
-      return '<g stroke="'+col+'" fill="'+col+'"><title>'+times[i]+' 开高低收 '+r.join(' / ')+'</title><path d="M'+x(i)+' '+y(h)+'V'+y(l)+'"/><rect x="'+(x(i)-4)+'" y="'+y(Math.max(o,c))+'" width="8" height="'+Math.max(1,Math.abs(y(o)-y(c)))+'"/></g>'
-    }).join('')
-    q('Plot').innerHTML='<b>'+esc(d+' · '+k+' · '+route+' · '+side+' '+qty+'股 × '+price+'元')+'</b><p>信号柱 '+esc(stamp)+' → 成交柱 '+esc(d+' '+t)+'（柱尾标时，柱开撮合） · 失效线 '+stop+'<br>'+esc(why)+'</p>'+
-      '<svg viewBox="0 0 800 220" width="100%" style="max-height:300px" fill="currentColor">'+svg+
-      '<path stroke="currentColor" stroke-dasharray="5 5" d="M55 '+y(stop)+'H790"/><text y="42">'+num(hi)+'</text><text y="190">'+num(lo)+'</text>'+
-      '<g fill="'+color+'"><circle cx="'+x(j)+'" cy="'+y(price)+'" r="6" stroke="white"/><text x="'+(x(j)-8)+'" y="23">'+side+'</text><path stroke="'+color+'" d="M'+x(j)+' 26V'+y(price)+'"/></g>'+
-      [0,11,23,35,47].map(i=>'<text x="'+(x(i)-18)+'" y="215">'+times[i]+'</text>').join('')+'</svg>'
-  }
+  const draw=n=>tradeChart(q('Plot'),n,charts,times)
   function update(){
     const p=q('Period').value
     q('Stats').innerHTML=grid('账户 收益% 最大回撤% 利用率% 成本万 成交数 全期准入',Object.entries(rows).map(([k,r])=>{
@@ -390,3 +373,23 @@ function renderZD(box,z){
   q('Key').onchange=q('Period').onchange=q('Filter').oninput=update
   update()
 }
+function tradeChart(target,n,charts,times){
+    if(!n){target.textContent='当前范围没有成交';return}
+    const [d,t,k,side,qty,price,stamp,why,stop,route]=n
+    const bars=charts[d+k]
+    if(!bars){target.textContent='该日分钟柱未归档';return}
+    const valid=bars.filter(Boolean),level=stop??price
+    const hi=Math.max(price,level,...valid.map(r=>r[1])),lo=Math.min(price,level,...valid.map(r=>r[2]))
+    const y=v=>188-148*(v-lo)/Math.max(.01,hi-lo)
+    const x=i=>64+i*15,j=times.indexOf(t),color=side==='买'?'#da4343':'#008e72'
+    const svg=bars.map((r,i)=>{
+      if(!r)return ''
+      const [o,h,l,c]=r,col=c>=o?'#da4343':'#008e72'
+      return '<g stroke="'+col+'" fill="'+col+'"><title>'+times[i]+' 开高低收 '+r.join(' / ')+'</title><path d="M'+x(i)+' '+y(h)+'V'+y(l)+'"/><rect x="'+(x(i)-4)+'" y="'+y(Math.max(o,c))+'" width="8" height="'+Math.max(1,Math.abs(y(o)-y(c)))+'"/></g>'
+    }).join('')
+    target.innerHTML='<b>'+esc(d+' · '+k+' · '+route+' · '+side+' '+qty+'股 × '+price+'元')+'</b><p>'+(stop?'信号柱 '+esc(stamp)+' → ':'')+'成交柱 '+esc(d+' '+t)+'（柱尾标时，柱开撮合）'+(stop?' · 失效线 '+stop:'')+'<br>'+esc(why)+'</p>'+
+      '<svg viewBox="0 0 800 220" width="100%" style="max-height:300px" fill="currentColor">'+svg+
+      (stop?'<path stroke="currentColor" stroke-dasharray="5 5" d="M55 '+y(stop)+'H790"/>':'')+'<text y="42">'+num(hi)+'</text><text y="190">'+num(lo)+'</text>'+
+      '<g fill="'+color+'"><circle cx="'+x(j)+'" cy="'+y(price)+'" r="6" stroke="white"/><text x="'+(x(j)-8)+'" y="23">'+side+'</text><path stroke="'+color+'" d="M'+x(j)+' 26V'+y(price)+'"/></g>'+
+      [0,11,23,35,47].map(i=>'<text x="'+(x(i)-18)+'" y="215">'+times[i]+'</text>').join('')+'</svg>'
+  }

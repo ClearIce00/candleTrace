@@ -264,10 +264,27 @@ class Handler(BaseHTTPRequestHandler):
                     rolling=load('周期报告',day)['rolling']['rows'] if day else {},
                     day=day),ensure_ascii=False,allow_nan=False).encode()
                 mime='application/json'
+            elif re.fullmatch(r"/library/(catalog|202[2-6])",path):
+                from catalog import DEST
+                name=path.split('/')[-1]+'.gz'
+                local=DEST/name
+                data=(local if local.exists() else ROOT.parent/'docs'/'library'/name).read_bytes()
+                mime='application/json'
+            elif path=="/studio.js":
+                data=(ROOT/'studio.js').read_bytes()
+                mime='text/javascript'
             elif path=="/duo":
                 from duo import OUT
                 local=OUT/'研究.json'
-                data=(local if local.exists() else ROOT.parent/'docs'/'duo.json').read_bytes()
+                bundled=ROOT.parent/'docs'/'duo.json'
+                data=(local if local.exists() else bundled).read_bytes()
+                if local.exists() and (b'"transfer":' not in data or b'"audit":' not in data):
+                    # 旧本地报告不覆盖已发布的新版研究，也不替换本机受阻交易。
+                    current=json.loads(data)
+                    published=json.loads(bundled.read_bytes())
+                    if not current.get('zd',{}).get('audit'):current['zd']=published['zd']
+                    current.setdefault('transfer',published['transfer'])
+                    data=json.dumps(current,ensure_ascii=False).encode()
                 mime='application/json'
             elif path=="/caps":
                 from cap_run import DEST

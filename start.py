@@ -23,6 +23,8 @@ def main():
     mode.add_argument('--market', action='store_true', help='只更新沪深京整包')
     mode.add_argument('--increment', action='store_true', help='更新沪深京收盘分区')
     mode.add_argument('--reproduce', action='store_true', help='自动准备真实五分钟数据并复现固定季度')
+    mode.add_argument('--transfer',action='store_true',help='复验 S78 迁移因子')
+    mode.add_argument('--catalog',action='store_true',help='导出本地策略中心与历史五分钟成交图')
     mode.add_argument('--zd',action='store_true',help='ZD 统一策略，先运行 --core')
     mode.add_argument('--runner',action='store_true',help='高开组合、首仓与续持实验，先运行 --core')
     mode.add_argument('--core',action='store_true',help='核心独立实验，先运行 --cross')
@@ -52,12 +54,12 @@ def main():
         from increments import update
         update()
         return 0
-    if args.reproduce or args.years or args.audit or args.quality or args.cap or args.duo or args.advance or args.cross or args.core or args.runner or args.zd:
+    if args.reproduce or args.years or args.audit or args.quality or args.cap or args.duo or args.advance or args.cross or args.core or args.runner or args.zd or args.transfer or args.catalog:
         if not PYTHON.exists() or subprocess.call([PYTHON, '-c', 'import duckdb,numpy,pandas']):
             subprocess.run([sys.executable, ROOT/'start.py','--install'],check=True)
-        if args.advance or args.cross or args.core or args.runner or args.zd:
+        if args.advance or args.cross or args.core or args.runner or args.zd or args.transfer or args.catalog:
             if args.start or args.end:parser.error('进阶实验使用固定五年区间')
-            return subprocess.call([PYTHON,'-u',APP/('zd_report.py' if args.zd else 'runner.py' if args.runner else 'core_run.py' if args.core else 'cross.py' if args.cross else 'advance.py')],cwd=APP)
+            return subprocess.call([PYTHON,'-u',APP/('catalog.py' if args.catalog else 'transfer.py' if args.transfer else 'zd_report.py' if args.zd else 'runner.py' if args.runner else 'core_run.py' if args.core else 'cross.py' if args.cross else 'advance.py')],cwd=APP)
         if args.duo:
             if args.start or args.end:parser.error('三席组合使用固定五年区间')
             return subprocess.call([PYTHON,'-u',APP/'duo.py'],cwd=APP)

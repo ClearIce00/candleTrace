@@ -1,6 +1,6 @@
 """按交易日独立回放，保存成交节点和配对检验。"""
 from collections import defaultdict
-from zd import Account,PLANS,entries,TIMES
+from zd import TRIALS,Account,PLANS,entries,TIMES
 from zd_cache import DEST,read,TAGS
 from duo import read as reference,HERE,EXTRA_DAY
 from core_run import DEST as CORE,END
@@ -97,10 +97,14 @@ def build():
         r=rows[b.name]
         r.update(nodes=b.nodes,passed=admitted(r['metrics'],rows[PEER]['metrics']))
         print(b.name,r['passed'],r['metrics']['全期'])
+    for label in TRIALS:rows['ZD-'+label]['base']='ZD-统一'
     tests=walk({k:r for k,r in rows.items() if k.startswith('ZD') or k==PEER},
-               lambda k:PEER if k in (PEER,BASE) else BASE)
+               lambda k:PEER if k==PEER else rows[k]['base'])
     result=dict(rows=rows,tests=tests,end=dates[-1],days=len(dates),coverage=coverage,
                 missing=sorted(missing.intersection(dates)),charts=charts,times=TIMES)
+    from zd_audit import audit
+    unified=next(b for b in books if b.name=='ZD-统一')
+    result['audit']=audit(unified.nodes,unified.fills,charts,dates,divs)
     publish(result,field='zd')
 
 

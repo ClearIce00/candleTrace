@@ -7,6 +7,16 @@ PLANS={'Base':(), 'Entry':('动态线',), 'Hold':('续持',), 'ReEntry':('再入
        '统一':('动态线','续持','再入')}
 
 
+TRIALS=('双柱','ATR','次日','承接')
+for label in TRIALS:PLANS[label]=PLANS['统一']+(label,)
+
+
+def support(seq,i):
+    # i 为撮合柱，仅使用此前已完成的三柱
+    return (i>=3 and all(r[4]>0 for r in seq[i-3:i]) and
+            seq[i-3][3]<=seq[i-2][3]<seq[i-1][3] and seq[i-1][3]>seq[i-1][0])
+
+
 def context(bars,peers,i):
     values=[100*(bars[k][1][i][3]/bars[k][0][0]-1) for k in peers
             if k in bars and bars[k][1][i][4]>0]
@@ -77,6 +87,7 @@ class Account:
             p['qty']=round(p['qty']*ratio)
             p['stop']=(p['stop']-div)/ratio
             p['prior']=[(v-div)/ratio for v in p['prior']]
+            if 'ranges' in p:p['ranges']=[x/ratio for x in p['ranges']]
             p['age']+=1
         def fill(k,i,p,buy,qty,price,why,stamp):
             o=bars[k][1][i][0]
@@ -102,6 +113,9 @@ class Account:
                 (_,u,b),seq=bars[k]
                 o,h,l,_,v,_=seq[i]
                 if not v or not b<=o<u or not l<=o<=h:continue
+                if '承接' in self.options:
+                    if not support(seq,i):continue
+                    why+=' · 前三柱收价不降、末柱抬升收阳'
                 price=audited_fill(o,h,l,u,b,True,SLIP)
                 if not eligible(o,stop) or not eligible(price,stop):continue
                 qty=floor(min(self.nav*.15/price,self.nav*.004/(price-stop),
@@ -114,7 +128,18 @@ class Account:
                 _,_,_,c,v,_=seq[i]
                 if not v or p.get('exit'):continue
                 why=None
-                if c<p['stop']:why=f"收{c:.2f}跌破失效线{p['stop']:.2f}"
+                line=p['stop']
+                if 'ATR' in self.options:
+                    prev=seq[i-1][3] if i else ref
+                    p['ranges']=p.get('ranges',[])[-13:]+[max(seq[i][1],prev)-min(seq[i][2],prev)]
+                    line-=sum(p['ranges'])/len(p['ranges'])
+                if c<line:
+                    why=f"收{c:.2f}跌破失效线{line:.2f}"
+                    if '双柱' in self.options:
+                        if not i or not seq[i-1][4] or seq[i-1][3]>=line:why=None
+                        else:why='连续两柱 · '+why
+                    if '次日' in self.options and p['age']==1:why=None
+                    if 'ATR' in self.options:why='一倍ATR缓冲 · '+why
                 elif (i==0 and p['age']==2 and not p['n']) or (i==44 and p['age']>=5):
                     avg=sum(r[5] for r in seq[:i+1])/sum(r[4] for r in seq[:i+1])
                     if i==0:

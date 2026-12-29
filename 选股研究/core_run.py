@@ -24,7 +24,7 @@ def execute(script,build,worker=run):
         for day in (EXTRA_DAY,END):
             if not (HERE/'全市场'/'模拟'/('行情'+day+'.json.gz')).exists():break
             periods.append((day,day))
-        if script=='runner.py':
+        if script in ('runner.py','transfer.py'):
             old=DEST
             required='core'
         else:

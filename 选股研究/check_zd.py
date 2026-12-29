@@ -29,8 +29,8 @@ class 检查(unittest.TestCase):
         data=json.loads((Path(__file__).resolve().parents[1]/'docs'/'duo.json').read_text('utf8'))
         self.assertNotIn('follow',data)
         z=data['zd']
-        self.assertEqual(len(z['tests']),15)
-        self.assertEqual(len(z['rows']),10)
+        self.assertEqual(len(z['tests']),27)
+        self.assertEqual(len(z['rows']),14)
         for label in PLANS:
             r=z['rows']['ZD-'+label]
             self.assertEqual(len(r['nodes']),r['metrics']['全期']['count'])
@@ -45,7 +45,7 @@ class 检查(unittest.TestCase):
                 self.assertLessEqual(len(held),3)
         rows={k:v for k,v in z['rows'].items() if k.startswith('ZD') or k=='S78-早退基线'}
         for r in rows.values():r['metrics']['2026']['ret']=999
-        self.assertEqual(z['tests'],walk(rows,lambda k:'S78-早退基线' if k in ('ZD-Base','S78-早退基线') else 'ZD-Base'))
+        self.assertEqual(z['tests'],walk(rows,lambda k:k if k=='S78-早退基线' else rows[k]['base']))
 
 
 if __name__=='__main__':unittest.main()

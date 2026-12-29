@@ -46,12 +46,13 @@ async function run(){
     $('status').textContent=result.replica?'● 已复现':archive?'● 历史代理':result.paper?'●  '+result.paper:lab?'●  实验复盘':trial?'●  覆盖试算 '+strategy:'●  九组回测完成'
     if(result.replica||archive||lab||data.paper)page='交易复盘'
     else if(trial)page='交易复盘'
+    else if(studioPages.includes(decodeURIComponent(location.hash.slice(1))))page=decodeURIComponent(location.hash.slice(1))
     else if(location.hash==='#cap')page='三股对照'
     else if(location.hash==='#report')page='模拟日报'
     else if(location.hash==='#live')page='实时模拟'
     else if(location.hash==='#exits')page='卖出研究'
     else if(location.hash==='#focus')page='独立实验'
-    else if(location.hash==='#market'&&page==='交易复盘'&&result.annual)page='全市场'
+    else if(location.hash==='#market'&&result.annual)page='全市场'
     select(strategy)
     if(data.paper==='盘中模拟')refreshPaper(data)
   }catch(err){

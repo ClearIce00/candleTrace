@@ -15,11 +15,14 @@ def runner_control(k):
     return k[:6]+('不加仓' if '单次' in k else '等待')
 
 
-def build(end=END,runner=False):
+def build(end=END,runner=False,transfer=False):
     folder,plans,baseline=DEST,PLANS,control
     if runner:
         from runner import DEST as folder,PLANS as plans
         baseline=runner_control
+    if transfer:
+        from transfer import DEST as folder,PLANS as plans
+        baseline=lambda k:'S78-迁移基线'
     divs=actions(end>=EXTRA_DAY)
     tags=list(TAGS)
     if end>=EXTRA_DAY:tags.append(EXTRA_DAY)
@@ -31,7 +34,11 @@ def build(end=END,runner=False):
     for tag in tags:
         batch=read(tag,folder)
         if set(batch)!={'S78-'+k for k in plans['S78']}:raise ValueError('账户不全')
-        if runner:
+        if transfer:
+            old=read(tag,DEST)
+            for field in ('curve','fills'):
+                if batch['S78-迁移基线'][field]!=old['S78-早退基线'][field]:raise ValueError('迁移基线不一致')
+        elif runner:
             old=read(tag,DEST)
             for k,v in [('固定等待','早退高开等待'),('动态等待','动态高开等待')]:
                 for field in ('curve','fills'):
@@ -60,7 +67,7 @@ def build(end=END,runner=False):
             rows[k]['timing']=compare(paths[base][1],f,divs)
         print(k,*(round(v,2) for v in rows[k]['metrics']['全期'].values()),
               [round(rows[k]['metrics'][str(y)]['ret'],2) for y in (2024,2025,2026)],rows[k].get('timing'))
-    publish(dict(rows=rows,end=end,days=len(days),tests=walk(rows,baseline)),field='runner' if runner else 'core')
+    publish(dict(rows=rows,end=end,days=len(days),tests=walk(rows,baseline)),field='transfer' if transfer else 'runner' if runner else 'core')
 
 
 if __name__=='__main__':build()

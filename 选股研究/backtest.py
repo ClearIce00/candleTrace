@@ -304,6 +304,19 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     x["samples"]=x.get("samples",0)+1
                     if x["samples"]==3 and bar[3]<min(avg,x["price"],bar[10]):
                         why="首三柱承接失败"
+                if config.get('transfer') and x['s']=='S7':
+                    factor=config['transfer']
+                    if factor=='ATR':
+                        prev=market[k][i-1][3] if i else bar[6]
+                        spans=x.get('ranges',[])[-13:]+[max(bar[1],prev)-min(bar[2],prev)]
+                        x['ranges']=spans
+                        if why in ('趋势破坏','首三柱承接失败') and bar[3]>=bar[10]*(.98 if why=='趋势破坏' else 1)-sum(spans)/len(spans):why=''
+                    if why in ('趋势破坏','首三柱承接失败'):
+                        if factor=='双柱' and (not i or not market[k][i-1][4] or market[k][i-1][3]>=bar[10]*(.98 if why=='趋势破坏' else 1)):why=''
+                        if factor=='次日' and x['age']==1:
+                            x['review']=True
+                            why=''
+                    if x['age']==2 and x.pop('review',False) and not why and bar[3]<min(avg,x['price'],bar[10]):why='次日承接失效'
                 mode=config.get("hold")
                 if mode=='sleader' and x['s']!='S6':mode=None
                 if config.get('early') and not why and x['s']=='S6' and x['age']==2:
@@ -422,6 +435,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                                 seq[i][3]>=seq[i-1][3]>=seq[i-2][3] and seq[i][3]>seq[i][0]
                                 and all(r[4]>0 for r in seq[i-2:i+1]))):
                             continue
+                        if config.get('transfer')=='承接':
+                            from zd import support
+                            if not support(seq,i+1):continue
                         if signal(s,i,seq,avg):
                             if s=='S6' and config.get('entry_check') and not config['entry_check'](str(d),k,i,seq,avg):
                                 continue

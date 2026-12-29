@@ -19,34 +19,37 @@ def save(name,data):
     tmp.replace(dest)
 
 
-def candles(tag,wanted,charts):
+def candles(tag,wanted,charts,full=False):
     import duckdb,snapshot
     if tag>=EXTRA_DAY:
         from live_feed import Tape,get
         tape=Tape(get('行情'+tag))
-        for d,k in wanted:charts[d+k]=[r[:4] if r[4] else None for r in tape[k]]
+        for d,k in wanted:charts[d+k]=[r[:6 if full else 4] if r[4] else None for r in tape[k]]
         return
     source=snapshot.extension() if tag>TAGS[-2] else ROOT
     path=source/'5min_clean'/('year='+tag[:4])/'part-0.parquet'
     with duckdb.connect(config={'threads':2,'memory_limit':'1GB'}) as db:
         db.execute('create table needed(d date,k varchar)')
         db.executemany('insert into needed values (?,?)',list(wanted))
-        cur=db.execute("""select d,k,strftime(datetime,'%H%M'),open,high,low,close from read_parquet(?)
+        cur=db.execute("""select d,k,strftime(datetime,'%H%M'),open,high,low,close,volume,amount from read_parquet(?)
              join needed on d=date and k=stock_code where volume>0""",[str(path)])
         while rows:=cur.fetchmany(20000):
             for d,k,t,*ohlc in rows:
                 key=str(d)+k
                 if key not in charts:charts[key]=[None]*48
-                charts[key][TIMES.index(t)]=[round(v,3) for v in ohlc]
+                charts[key][TIMES.index(t)]=ohlc if full else [round(v,3) for v in ohlc[:4]]
 
 
-def build():
+def build(source=None,end=END):
+    import life
+    folders=FOLDERS.copy()
+    if (life.DEST/(end+'.gz')).exists():folders['生命周期']=life.DEST
     titles=json.loads((HERE.parent/'docs'/'cap.json').read_text('utf8'))['titles']
     paths=defaultdict(lambda:([],[]))
     charts={}
-    for tag in TAGS+[EXTRA_DAY,END]:
+    for tag in TAGS+[d for d in (EXTRA_DAY,END) if d<=end]:
         wanted=set()
-        for group,folder in FOLDERS.items():
+        for group,folder in folders.items():
             if not (folder/(tag+'.gz')).exists():
                 if tag in TAGS:raise ValueError(f'缺分区 {group} {tag}')
                 continue
@@ -57,14 +60,18 @@ def build():
                 f.extend(r['fills'])
                 wanted.update((x[1],x[3]) for x in r['fills'])
         print(tag,len(wanted),flush=True)
-        if wanted:candles(tag,wanted,charts)
-        if tag[:4]!='2026' or tag==END:
+        if source is not None:
+            for day,k in sorted(wanted):
+                charts[day+k]=[[round(v,3) for v in b[:4]] if b else None for b in source[day+k]]
+        elif wanted:
+            candles(tag,wanted,charts)
+        if tag[:4]!='2026' or tag==end:
             save(tag[:4],charts)
             charts={}
     rows={}
     for (group,k),(c,f) in paths.items():
         nodes=[[d,t,code,side,qty,price,'成交柱 '+t,why,None,route] for _,d,t,code,side,route,qty,price,fee,why,slip in f]
-        rows[group+'/'+k]=dict(title=titles.get(k,k) if group=='三股' else k,metrics=metrics(c,f),
+        rows[group+'/'+k]=dict(title=titles.get(k,k) if group=='三股' else life.OPTIONS[k[4:]][1] if group=='生命周期' else k,metrics=metrics(c,f),
                                nodes=nodes,end=c[-1][1])
     save('catalog',rows)
     print(len(rows),flush=True)

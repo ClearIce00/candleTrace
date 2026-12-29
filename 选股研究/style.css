@@ -96,3 +96,7 @@ dialog::backdrop{background:#030914bf}dialog .scroll{max-height:55vh;overflow:au
 
 #studioChart svg path,#studioChart svg text{pointer-events:none}
 #studioChart svg circle{pointer-events:all}
+
+.lifeTools{display:flex;flex-wrap:wrap;gap:10px}
+#lifeList .scroll{max-height:360px}
+#lifePanel hr{margin:32px 0;border:none;border-top:1px solid #30465c}

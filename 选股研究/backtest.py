@@ -317,6 +317,15 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                             x['review']=True
                             why=''
                     if x['age']==2 and x.pop('review',False) and not why and bar[3]<min(avg,x['price'],bar[10]):why='次日承接失效'
+                if not why and config.get("guard_profit"):
+                    gain=x["peak"]/x["price"]-1
+                    if gain>=.05 and bar[3]<=x["price"]*(1+(gain/2 if gain>=.10 else 0)):
+                        why="阶段保护"
+                if (not why and config.get("slice_profit") and not x.get("sliced")
+                        and x["locked"]!=d and x["qty"]>=(400 if k.startswith(("688","689")) else 200)
+                        and bar[3]>=x["price"]*(1+rules[x["s"]][4]/200)):
+                    why="分批止盈"
+                    x["sliced"]=True
                 mode=config.get("hold")
                 if mode=='sleader' and x['s']!='S6':mode=None
                 if config.get('early') and not why and x['s']=='S6' and x['age']==2:
@@ -416,6 +425,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     if config.get("pullback") and not (i>0 and seq[i-1][3]>avg and seq[i][2]<=avg<=seq[i][3]):
                         continue
                     if (config.get("require_sector") and not isfinite(seq[i][11])) or seq[i][11] < config.get("theme",-100):
+                        continue
+                    if config.get("edge_entry") and not 100*(seq[i][3]/seq[i][6]-1)>seq[i][11]:
                         continue
                     if name=="G" and (seq[i][3]<avg or not seq[i][11]>=0):
                         continue

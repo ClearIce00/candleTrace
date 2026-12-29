@@ -61,6 +61,7 @@ function explainStudy(id,r){
     if(['sizing','climate','ride','sizeclimate','sizeride','climateride','joint','fixed','rangeguard','bearguard','scaleout','atrstop','front','chief'].includes(v))
       variant+=' 两日上涨占比过半且非退潮，均价回踩确认。'+(!['sizing','ride','sizeride'].includes(v)?'五日收益中位数为正。':'')
   }
+  if(group==='生命周期')variant=mods['早退']+r.title
   if(group==='迁移')variant=mods['早退']+(mods[v.slice(2)]||'原始对照。')+' 退出调整仅针对 S7 趋势破坏和首三柱失效，保留成本止损。'
   if(group==='续持')variant=mods['早退']+mods['高开等待']+variant
   if(group==='核心'&&!v.includes('早退'))variant=mods['早退']+variant
@@ -106,6 +107,8 @@ async function studio(box,key){
       main.innerHTML='<h3>ZD 统一 · 当日触发归因</h3><p>分组有重叠。价格变化按交易等权、未复权；净盈亏含费用与权益变动。尾盘收复以买入时失效线为准，只用于事后归因。</p>'+
         grid('分组 平仓 净亏笔 买入至收盘% 收盘至卖出% 净盈亏元',z.audit.table.map(([g,...a])=>[g,...a]))+
         '<h3>逐笔核查　<select id="auditGroup">'+opts(z.audit.table.map(r=>r[0]))+'</select></h3><div id="auditList" style="max-height:300px;overflow:auto"></div>'
+      main.insertAdjacentHTML('afterbegin','<section id="lifePanel">加载交易生命周期…</section>')
+      showLife($('lifePanel'),rows,pick)
       const filter=$('auditGroup')
       filter.value='当日触发'
       filter.onchange=()=>{
@@ -141,6 +144,8 @@ async function studio(box,key){
       const [group,label]=chosenStudy.split('/')
       main.innerHTML='<h3>'+esc(label)+(r.title===label?'':'　'+esc(r.title))+'　<small>'+esc(group)+' · '+(r.passed===false?'未达模拟门槛':'历史账户')+'</small>'+'</h3><p>截至 '+r.end+'　·　'+studyYear+' 收益 '+pct(m.ret)+'　/　回撤 '+num(m.dd)+'%　/　利用率 '+num(m.use)+'%　/　'+m.count+' 笔成交</p>'
       if(key==='策略中心'){
+        main.insertAdjacentHTML('beforeend','<button id="lifeGo">查看交易生命周期 →</button>')
+        $('lifeGo').onclick=()=>{lifeKey=chosenStudy;lifeYear=studyYear;view('策略诊断')}
         main.insertAdjacentHTML('beforeend',explainStudy(chosenStudy,r)+'<h3>逐年表现</h3>'+grid('年份 收益 回撤 利用率 成本元 成交笔',Object.entries(r.metrics).filter(([y])=>/^20\d\d$/.test(y)).map(([y,v])=>[y,pct(v.ret),num(v.dd)+'%',num(v.use)+'%',num(v.cost),v.count]))+'<button class="active" data-pane="逐笔复盘">查看该账户 K 线与买卖逻辑 →</button>')
       }else if(key==='回测中心'){
         main.insertAdjacentHTML('beforeend','<p>同一时期按累计净收益排序，点击账户查看说明。截止日不同的账户请结合实际区间比较。重新计算或自选时间范围请进入数据中心。</p><button data-pane="数据中心">初始化与回测</button>'+grid('账户 截止日 收益 回撤 利用率 成本万 成交笔',list.sort((a,b)=>rows[b].metrics[studyYear].ret-rows[a].metrics[studyYear].ret).map(k=>stats(k,rows[k]))))
@@ -181,8 +186,8 @@ async function studio(box,key){
             }catch(err){chartYear='';chart.textContent=err.message}
           }
           trades.onclick=e=>{if(e.target.dataset.index!==undefined)locate(e.target.dataset.index)}
-          locate(Math.max(0,ns.findIndex(n=>n[0]===studyDay&&n[3]==='买')))
-          studyDay=''
+          locate(Math.max(0,ns.findIndex(n=>n[0]===studyDay&&(studyTime?n[1]===studyTime:n[3]==='买'))))
+          studyDay=studyTime=''
         }
         input.oninput=show
         $('clearTrade').onclick=()=>{input.value='';show()}
@@ -196,3 +201,88 @@ async function studio(box,key){
   }catch(err){if(page===key)box.textContent='研究档案读取失败 · '+err.message}
 }
 let studyDay=''
+
+// 诊断压缩表列序见 life_report.py 的 diagnose，逐笔路径按索引共享。
+let lifeKey='生命周期/S78-Base',lifeYear='全期',lifePromise,studyTime=''
+async function showLife(panel,rows,pick){
+  try{
+    lifePromise??=getLive('/library/life')
+    const {end,accounts,records,trials,tests}=await lifePromise
+    if(!panel.isConnected)return
+    const opts=xs=>xs.map(s=>'<option>'+esc(s)+'</option>').join('')
+    const ids=Object.keys(accounts).filter(k=>rows[k])
+    const group='生命周期/'
+    if(!ids.includes(lifeKey))lifeKey=ids[0]
+    panel.innerHTML='<small>P0.8　/　截至 '+end+'　·　仅历史研究</small><h3>交易生命周期</h3>'+
+      '<div class="lifeTools"><select id="lifeKey">'+opts(ids)+'</select><select id="lifeYear">'+opts(['全期','2022','2023','2024','2025','2026'])+'</select><button id="lifeRules">账户规则</button></div>'+
+      '<div id="lifeBody"></div><h3>七项独立实验 · 全期对照</h3>'+
+      grid('版本 收益 最大回撤 利用率 成本元 成交笔 2024起收益',Object.entries(trials).map(([k,x])=>{
+        const m=x.metrics['全期']
+        return [rows[group+k]?pick(group+k,k):esc(k),pct(m.ret),num(m.dd)+'%',num(m.use)+'%',num(m.cost),m.count,pct(x.metrics['2024起'].ret)]
+      }))+'<details><summary>滚动样本外验证 · 逐年查看 21 次选择</summary><p>以前两年平均收益减回撤评分，下一年验证，同分沿用基线。各年均沿用各自历史持仓，不能拼接为可交易净值。历史已经反复研究。</p>'+
+      grid('版本 年份 训练分差 选中 基准收益 实验收益 实验回撤 选中收益',tests.map(([k,y,w,s])=>[k,y,num(s),w,pct(trials['S78-Base'].metrics[y].ret),pct(trials[k].metrics[y].ret),num(trials[k].metrics[y].dd)+'%',pct(trials[w].metrics[y].ret)]))+'</details><hr>'
+    const key=$('lifeKey'),year=$('lifeYear'),body=$('lifeBody')
+    key.value=lifeKey;year.value=lifeYear
+    $('lifeRules').onclick=()=>{chosenStudy=lifeKey;studyTicker='';view('策略中心')}
+    const avg=(a,n)=>a.length?num(a.reduce((s,r)=>s+r[n],0)/a.length):'—'
+    const features=['净收益','最大浮盈 MFE','最大浮亏 MAE','利润回吐（百分点）','盈利捕获率','买前1日','买前5日','买前15分钟','买前30分钟','成交前柱偏离均价','买后5分钟','买后15分钟','买后30分钟','买入至收盘','次日开盘','次日收盘','卖后30分钟','卖出至收盘','卖后1日','卖后3日','卖后5日','卖后10日','卖后10日最高','卖后10日最低']
+    function render(){
+      lifeKey=key.value;lifeYear=year.value
+      const all=accounts[lifeKey].map(i=>records[i]).filter(r=>lifeYear==='全期'||r[3].startsWith(lifeYear)).reverse()
+      const win=all.filter(r=>r[8]>0),loss=all.filter(r=>r[8]<0)
+      const complete=all.filter(r=>r[31]!=null&&r[32]!=null)
+      const groups={'全部平仓':all,'买后15分钟走弱且亏损':loss.filter(r=>r[20]<0),'次日低开且亏损':loss.filter(r=>r[23]<r[22]&&r[23]!=null&&r[22]!=null),'卖后5日涨≥5%':all.filter(r=>r[29]>=5),'净亏损':loss,'浮盈转亏':loss.filter(r=>r[10]>0),'浮盈至少5%转亏':loss.filter(r=>r[10]>=5),'10日内涨≥5%':complete.filter(r=>r[31]>=5),'10日内涨≥10%':complete.filter(r=>r[31]>=10),'10日内跌≥5%':complete.filter(r=>r[32]<=-5),'10日内跌≥10%':complete.filter(r=>r[32]<=-10)}
+      const tile=(s,v)=>'<div><small>'+s+'</small><h2>'+v+'</h2></div>'
+      body.innerHTML='<div class="studyRules">'+tile('完整平仓 · 按卖出年',all.length)+tile('盈利 / 亏损',win.length+' / '+loss.length)+tile('净盈亏 · 元',num(all.reduce((s,r)=>s+r[8],0)))+tile('浮盈转亏',groups['浮盈转亏'].length)+'</div>'+
+        '<h3>卖后走势 · 完整十日样本 '+complete.length+'</h3>'+
+        grid('观察窗口 有效笔 平均变化% 上涨≥5% 上涨≥10% 下跌≥5% 下跌≥10%',[25,26,27,28,29,30].map(i=>{
+          const a=all.filter(r=>r[i]!=null)
+          return [features[i-9],a.length,avg(a,i),...[5,10,-5,-10].map(n=>a.filter(r=>n>0?r[i]>=n:r[i]<=n).length)]
+        }))+
+        '<p>卖出后10日最高涨幅达到10%有 '+groups['10日内涨≥10%'].length+' 笔，最低跌幅达到10%有 '+groups['10日内跌≥10%'].length+' 笔。两组可能重叠，极值不代表可成交收益。</p>'+
+        '<details open><summary>盈利与亏损特征对照 · 等权均值</summary>'+
+        grid('指标% 盈利样本 盈利均值 亏损样本 亏损均值',[...features,'前日量对前五日均量','成交前柱量对前三柱均量'].map((s,j)=>{
+          const i=j<24?j+9:j+12,a=win.filter(r=>r[i]!=null),b=loss.filter(r=>r[i]!=null)
+          return [s,a.length,avg(a,i),b.length,avg(b,i)]
+        }))+'</details><p>费用、分红和送转计入净盈亏。浮盈浮亏按各时点累计买入金额归一，捕获率仅统计最大浮盈为正的交易。分时窗口限当天，无有效柱显示 —。买后及卖后数据只作归因。</p>'+
+        '<h3>买后承接 · 按最终净盈亏分组</h3><p>比较同一时点的亏损率和最终收益。只用于复盘，不能在买入时预知。晚买缺少当日观察柱的交易不进入对应分组。</p>'+
+        grid('观察点 相对买价 笔数 最终亏损率 最终平均收益% 平均最大浮亏%',[19,20,21,22,23].flatMap(n=>[false,true].map(up=>{
+          const a=all.filter(r=>r[n]!=null&&(r[n]>=0)===up)
+          return [features[n-9],up?'持平或上涨':'下跌',a.length,a.length?num(100*a.filter(r=>r[8]<0).length/a.length)+'%':'—',avg(a,9),avg(a,11)]
+        })))+
+        '<h3>失败交易与退出原因</h3>'+grid('最终退出 平仓 亏损 平均收益% 净盈亏元',[...new Set(all.map(r=>r[6]))].map(s=>{
+          const a=all.filter(r=>r[6]===s)
+          return [esc(s),a.length,a.filter(r=>r[8]<0).length,avg(a,9),num(a.reduce((v,r)=>v+r[8],0))]
+        }))+'<h3>逐笔核查　<select id="lifeFilter">'+opts(Object.keys(groups))+'</select></h3><div id="lifeList"></div>'
+      const filter=$('lifeFilter'),list=$('lifeList')
+      filter.onchange=()=>{
+        const a=groups[filter.value]
+        list.innerHTML=grid('路径 买点 卖点 代码 路线 退出 成交数 持有日 净盈亏元 收益% MFE% MAE% 回吐 卖后5日% 10日最高% 10日最低%',a.map((r,i)=>['<button data-path="'+i+'">展开</button>',
+          ...[1,3].map(j=>'<button data-life="'+i+'" data-leg="'+j+'">'+r[j]+' '+r[j+1]+'</button>'),r[0],esc(r[5]),esc(r[6]),r[7],r[33],...[8,9,10,11,12,29,31,32].map(n=>r[n]==null?'—':num(r[n]))]))
+        list.onclick=e=>{
+          const item=a[e.target.dataset.path]
+          if(item){
+            const row=e.target.closest('tr')
+            if(row.nextElementSibling?.classList.contains('pathRow')){
+              row.nextElementSibling.remove()
+              e.target.textContent='展开'
+              return
+            }
+            const series=(name,indices)=>'<div><small>'+name+'</small>'+indices.map(n=>'<p>'+features[n-9]+'　'+(item[n]==null?'—':pct(item[n]))+'</p>').join('')+'</div>'
+            row.insertAdjacentHTML('afterend','<tr class="pathRow"><td colspan="16"><div class="studyRules">'+
+              series('买入前 · 首笔 '+item[34]+' 元',[14,15,16,17,18])+series('买入后 · 相对首笔',[19,20,21,22,23,24])+
+              series('卖出后 · 末笔 '+item[35]+' 元',[25,26,27,28,29,30])+'</div></td></tr>')
+            e.target.textContent='收起'
+            return
+          }
+          const r=a[e.target.dataset.life],j=Number(e.target.dataset.leg)
+          if(!r)return
+          chosenStudy=lifeKey;studyYear='全期';studyTicker=r[0];studyDay=r[j];studyTime=r[j+1];view('逐笔复盘')
+        }
+      }
+      filter.onchange()
+    }
+    key.onchange=year.onchange=render
+    render()
+  }catch(e){lifePromise=null;panel.textContent='生命周期加载失败 · '+e.message}
+}

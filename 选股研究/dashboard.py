@@ -264,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                     rolling=load('周期报告',day)['rolling']['rows'] if day else {},
                     day=day),ensure_ascii=False,allow_nan=False).encode()
                 mime='application/json'
-            elif re.fullmatch(r"/library/(catalog|202[2-6])",path):
+            elif re.fullmatch(r"/library/(catalog|life|202[2-6])",path):
                 from catalog import DEST
                 name=path.split('/')[-1]+'.gz'
                 local=DEST/name

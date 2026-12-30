@@ -50,11 +50,35 @@ for name,(cfg,label,base) in RECOVERY.items():
     if 'low_rule' in cfg:desc+='仅 S7 首日趋势破坏或首三柱失败的次日，柱开亏损达7%立即放行。'
     FACTORS[key[5:]]=(cfg,desc)
     PLANS['S78'][key]=dict(PLANS['S78']['EntryDouble'],**cfg)
+SEATS={
+    'Queue':(dict(queue_exit=True),'已有非当日锁定的待卖单时允许满仓排队，下一柱先卖后买。'),
+    'Rank':(dict(relative_rank=True),'同柱按相对行业涨幅降序。'),
+    'Reserve':(dict(reserve=True),'第三席仅接纳超行业至少两个百分点的信号。'),
+    'Swap':(dict(swap=True),'满仓时超行业至少两点才尝试替换亏损且弱于行业的最弱可卖持仓。'),
+    'Open5':(dict(open_filter='five'),'跳过开盘首根信号柱。'),
+    'Open15':(dict(open_filter='quarter'),'跳过开盘前三根信号柱。'),
+    'FadeGuard':(dict(open_filter='fade'),'早盘半小时内从日高回落超过1%不买。'),
+    'Slope':(dict(open_filter='slope'),'早盘半小时要求分时均价不下降，首柱无比较不买。'),
+    'Retest':(dict(open_filter='retest'),'早盘半小时仅接受缩量回踩均价收复，首柱不买。'),
+}
+for n in (25,30):
+    for mode,title in [('Both','市场和净值均恢复才全额，单项恢复八成'),
+                       ('Either','市场或净值任一恢复即全额')]:
+        SEATS[mode+str(n)]=(dict(restore=mode,breadth_cap=True,allocation=n),
+            f'单股目标{n}%，回撤达5%减半，'+title+'。市场看前两日上涨占比均达60%，净值看连续两日上升。')
+for name,(cfg,title) in SEATS.items():
+    FACTORS['Seat'+name]=(cfg,'双柱退出。'+title)
+    PLANS['S78']['EntrySeat'+name]=dict(PLANS['S78']['EntryDouble'],**cfg)
+for name in ('EntryDouble','EntryNextHold'):
+    PLANS['S78'][name]['audit_seats']=True
 LIVE={'S78-'+k:('S78',dict(v)) for k,v in PLANS['S78'].items() if k in ('Add15','EntryAdd15')}
 
 
 OBSERVE={'S78-'+k:('S78',dict(PLANS['S78'][k])) for k in
          ('EntryDouble','EntryDoubleCap25','EntryDoubleCap30','EntryDoubleBreadth25')}
+
+
+RECOVERY_LIVE={'S78-'+k:('S78',dict(PLANS['S78'][k])) for k in ('EntryNextRebound30','EntryNextWide30')}
 
 
 def note(k):
@@ -77,6 +101,8 @@ def compare(paths,dates):
             base='S78-EntryDouble' if 'Cap' in key else 'S78-EntryDoubleCap'+key[-2:]
         if key.startswith('EntryNext'):
             base='S78-'+RECOVERY[key[9:]][2]
+        if key.startswith('EntrySeat'):
+            base='S78-EntryNextRebound'+key[-2:] if key.startswith(('EntrySeatBoth','EntrySeatEither')) else 'S78-EntryDouble'
         c,f=paths[group+k]
         if k==base and (c,f)!=paths['入场交叉/'+k]:
             raise ValueError('基准逐日或成交不一致 '+k)

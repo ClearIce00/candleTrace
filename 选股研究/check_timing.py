@@ -1,7 +1,7 @@
 """加仓时序、模拟账户分离和全年历史归档核验。"""
 from pathlib import Path
 import json,gzip,sys
-from timing import PLANS,LIVE,OBSERVE
+from timing import PLANS,LIVE,OBSERVE,RECOVERY_LIVE
 from backtest import TIMES,simulate
 from cap_run import Rows
 from core_live import start,advance,ACCOUNTS
@@ -47,6 +47,22 @@ def observe(breadth):
 wide=observe([.6,.6])
 thin=observe([.59,.6])
 assert wide[:3]==thin[:3] and wide[1]==wide[3]>thin[3]
+# 同柱四股竞争，前三席成交，第四只只记一次；当日锁仓不能换出。
+picks=[['S7',i,str(i),'回踩'] for i in range(4)]
+tape={p[2]:seq for p in picks}
+for mode,cap in [('Swap',3),('Reserve',2),('Queue',3),('Open5',3)]:
+    cfg=dict(PLANS['S78']['EntrySeat'+mode],three_only=True,ledger={},misses=[])
+    fills=Rows()
+    simulate('S78',[('甲',picks,''),('乙',[],'')],[],fills,Rows(),markets={'乙':tape},config=cfg)
+    assert len(cfg['ledger']['held'])==cap and all(f[4]=='买' for f in fills)
+    assert fills[0][2]==('0945' if mode=='Open5' else '0940')
+    if cap==3:assert len(cfg['misses'])==1 and cfg['misses'][0][1]=='3'
+
+prev=start(item,RECOVERY_LIVE)
+args=(prev,item,dict(d='乙',prior='甲',count=5,actions={}),{code:seq[:5]},RECOVERY_LIVE)
+restored=advance(*args)
+assert len(restored['rows'])==2 and restored==advance(*args)
+assert all(len(r['nodes'])==2 and not prev['rows'][k]['ledger'] for k,r in restored['rows'].items())
 initial=start(item,LIVE)
 assert len(ACCOUNTS)==7 and len(initial['rows'])==2
 
@@ -70,7 +86,14 @@ def read(key):
 catalog=read('catalog')
 x=read('life')['timing']
 rows=x['rows']
-assert len(rows)==57 and len(x['tests'])==165
+assert len(rows)==70 and len(x['tests'])==204
+for group in x['seats']['groups'].values():
+    a=group['rows']
+    assert group['signals']>=len(a)==len({(r[0],r[1]) for r in a})
+    assert all(len(r[4])==3 and r[7]>0 for r in a)
+assert rows['S78-EntrySeatOpen15']['base']=='S78-EntryDouble'
+assert rows['S78-EntrySeatBoth30']['base']=='S78-EntryNextRebound30'
+assert rows['S78-EntrySeatEither25']['base']=='S78-EntryNextRebound25'
 assert x['tests']==walk(rows,lambda k:rows[k]['base'])
 for k,r in rows.items():
     item=catalog['加仓研究/'+k]
@@ -85,4 +108,4 @@ for k,r in rows.items():
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('57个账户、165个滚动验证与全部加仓节点通过')
+print('70个账户、204个滚动验证与全部加仓节点通过')

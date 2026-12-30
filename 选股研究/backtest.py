@@ -187,6 +187,11 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
             pos["age"]+=1
         sold = set()
         vol, amt = defaultdict(float), defaultdict(float)
+        seen_full=set()
+        def missed(code,idx,reason_):
+            if "misses" in config and code not in seen_full:
+                seen_full.add(code)
+                config["misses"].append([str(d),code,idx,reason_,sorted(held),sorted(c for c in held if c in order and order[c][0]=="卖")])
         blocked = pause>0
         pause = max(0,pause-1)
         def record(kind, k, detail="", **extra):
@@ -243,6 +248,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     price=audited_fill(o,h,l,u,b,buy,slip)
                 if buy:
                     if k not in held and (name=="S4" or config.get("three_only")) and len(held)>=3:
+                        missed(k,i-1,"同柱名额用尽")
                         record("受阻", k, "已达三股上限")
                         del order[k]
                         continue
@@ -252,7 +258,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     if config.get("allocation"):
                         cap=config["allocation"]
                         mode=config.get("restore")
-                        if mode=="Steps":
+                        if mode in ("Both","Either") and last<=highwater*.95:
+                            score=int(updays>=2)+int(min(config["breadth_cap"].get(yesterday) or [0])>=.60)
+                            cap*=.5 if not score else .8 if mode=="Both" and score==1 else 1
+                        elif mode=="Steps":
                             cap*=.4 if last<=highwater*.92 else .6 if last<=highwater*.95 else .8 if last<=highwater*.97 else 1
                         elif mode=="Rebound" and last<=highwater*.95:
                             cap*=.8 if updays>=2 else .5
@@ -466,7 +475,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                       and x["age"]>1 and market[k][i-1][3]<=bar[9]<bar[3] and bar[3]>x["price"]):
                     order[k]=("买","S7","趋势加仓",0)
                     record("信号", k, avg=avg)
-            if allow_buy and (not config.get("three_only") or len(held)<3):
+            full=config.get("three_only") and len(held)>=3
+            if allow_buy and (not full or "misses" in config or config.get("swap") or config.get("queue_exit")):
+                replacing=False
                 candidates=pool.items()
                 if config.get("relative_rank"):
                     # 同柱信号按已完成柱的个股超行业涨幅排序，缺行业排末。
@@ -485,6 +496,12 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     if (config.get("require_sector") and not isfinite(seq[i][11])) or seq[i][11] < config.get("theme",-100):
                         continue
+                    if i<6 and config.get("open_filter"):
+                        gate=config["open_filter"]
+                        if (gate=="five" and i==0) or (gate=="quarter" and i<3):continue
+                        if gate=="fade" and seq[i][3]<.99*max(r[1] for r in seq[:i+1]):continue
+                        if gate=="slope" and (vol[k]<=seq[i][4] or avg<(amt[k]-seq[i][5])/(vol[k]-seq[i][4])):continue
+                        if gate=="retest" and not (i and seq[i][4]<seq[i-1][4] and seq[i][2]<=avg<=seq[i][3]):continue
                     quality=config.get("quality")
                     if quality=="firm" and seq[i][3]<(seq[i][1]+seq[i][2])/2:continue
                     if quality=="near" and abs(seq[i][3]-avg)>.01*avg:continue
@@ -515,6 +532,23 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         if signal(s,i,seq,avg):
                             if s=='S6' and config.get('entry_check') and not config['entry_check'](str(d),k,i,seq,avg):
                                 continue
+                            if full:
+                                missed(k,i,"信号时满仓")
+                                if config.get("swap"):
+                                    if replacing or any(c in order and order[c][0]=="卖" for c in held) or i>=47 or 100*(seq[i][3]/seq[i][6]-1)-seq[i][11]<2:break
+                                    weak=[]
+                                    for code,pos in held.items():
+                                        r=market[code][i]
+                                        if code in order or pos["locked"]==d or not r[4] or r[3]>=pos["price"]:continue
+                                        excess=100*(r[3]/r[6]-1)-r[11]
+                                        if excess<0:weak.append((excess,code))
+                                    if not weak:break
+                                    victim=min(weak)[1]
+                                    order[victim]=("卖",held[victim]["s"],"弱股换出",0)
+                                    record("信号",victim)
+                                    replacing=True
+                                elif not (config.get("queue_exit") and any(code in order and order[code][0]=="卖" and pos["locked"]!=d for code,pos in held.items())):break
+                            if config.get("reserve") and len(held)+sum(c not in held for c in order)>=2 and 100*(seq[i][3]/seq[i][6]-1)-seq[i][11]<2:break
                             order[k]=("买",s,"首次确认",min(x[2] for x in seq[:i+1]))
                             if trace is not None:
                                 note=next(text for label,_,code,text in watch if label==(s if name=="S78" else name) and code==k)
@@ -548,7 +582,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
         curve.writerow([name,d,round(nav,2),round(cash,2),len(held),round((1-nav/highwater)*100,4),pause,
                         "|".join(sorted(order))])
     if "ledger" in config:
-        if config.get("restore")=="Rebound":config["ledger"]["updays"]=updays
+        if config.get("restore") in ("Rebound","Both","Either"):config["ledger"]["updays"]=updays
         if config.get("repair"):config["ledger"]["repair"]=repair
         config["ledger"].update(held=held,pending=order,cash=cash,pause=pause,last_exit=last_exit,last=last,peak=peak,
                                 highwater=highwater,worst=worst,count=count,session=session)

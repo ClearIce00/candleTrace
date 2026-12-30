@@ -42,7 +42,7 @@ def pairs(curve,fills,divs):
         raise ValueError('成交超出区间')
 
 
-def dataset(end):
+def dataset(end,misses=None):
     from market_sync import load
     tags=TAGS+[d for d in (EXTRA_DAY,END) if d<=end]
     divs=actions(end>=EXTRA_DAY)
@@ -56,6 +56,8 @@ def dataset(end):
                 continue
             for k,r in read(tag,folder).items():
                 if group=='三股':r=r['arms'][1]
+                if misses is not None and 'misses' in r:
+                    misses[k].extend(r['misses'])
                 c,f=paths[group+'/'+k]
                 c.extend(r['curve'])
                 f.extend(r['fills'])
@@ -85,7 +87,7 @@ def dataset(end):
     return dates,divs,books,trials,paths,{(f[1],f[3]) for _,fills in paths.values() for f in fills}
 
 
-def prices(dates,books,nodes):
+def prices(dates,books,nodes,misses=None):
     import duckdb,snapshot
     from live_feed import Tape,get
     needed=defaultdict(set)
@@ -104,6 +106,9 @@ def prices(dates,books,nodes):
         for legs in trades:
             k=legs[0][3]
             for d in dates[max(0,ix[legs[0][1]]-6):ix[legs[-1][1]]+11]:watch[d].add(k)
+    for rows in (misses or {}).values():
+        for d,k,*_ in rows:
+            for day in dates[ix[d]+1:ix[d]+6]:watch[day].add(k)
     for folder,last in [(ROOT,TAGS[-2]),(snapshot.extension(),TAGS[-1])]:
         with duckdb.connect(config={'threads':2,'memory_limit':'1GB'}) as db:
             cur=db.execute("""select date::date,stock_code,open,high,low,close,volume
@@ -219,9 +224,47 @@ def diagnose(legs,dates,ix,divs,bars,daily):
             b-a+1,round(entry,3),round(sell,3),volume_change,shrink]
 
 
+def seat_audit(misses,dates,ix,divs,bars,daily,paths,books):
+    # 被拦信号只作事后价格诊断，不参与下单。每股每日只记首个拥堵信号。
+    out={}
+    for name,rows in misses.items():
+        fills=paths['加仓研究/'+name][1]
+        bought={(r[1],r[3]) for r in fills if r[4]=='买'}
+        result=[]
+        for d,k,i,why,held,pending in rows:
+            seq=bars.get(d+k)
+            if not seq or not 0<=i<47 or not seq[i+1]:continue
+            price=seq[i+1][0]
+            future=[]
+            shares,cash=1,0
+            for day in dates[ix[d]+1:ix[d]+6]:
+                div,ratio=divs[day].get(k,(0,1))
+                cash+=shares*div
+                shares*=ratio
+                bar=daily.get((day,k))
+                future.append(pct(bar[3]*shares+cash,price) if bar else None)
+            result.append([d,k,TIMES[i],why,held,pending,(d,k) in bought,price,
+                           *[(future[n] if n<len(future) else None) for n in (0,2,4)]])
+        out[name]=dict(signals=len(rows),rows=result)
+    base='加仓研究/S78-EntryDouble'
+    hold='加仓研究/S78-EntryNextHold'
+    hold_fills=paths[hold][1]
+    held_buys={(f[1],f[2],f[3]) for f in hold_fills if f[4]=='买'}
+    cases=[]
+    for legs in books[base]:
+        _,d,t,k,*_=legs[0]
+        if (d,t,k) in held_buys:continue
+        evidence=next((r for r in out['S78-EntryNextHold']['rows'] if r[:3]==[d,k,TIMES[TIMES.index(t)-1]]),None)
+        sales=[[f[3],f[2],f[9]] for f in hold_fills if f[1]==d and f[4]=='卖']
+        cases.append([d,k,t,evidence,sales])
+    return dict(groups=out,cases=cases)
+
+
 def build(end=END):
-    dates,divs,books,trials,paths,nodes=dataset(end)
-    bars,daily=prices(dates,books,nodes)
+    misses=defaultdict(list)
+    dates,divs,books,trials,paths,nodes=dataset(end,misses)
+    nodes.update((d,k) for rows in misses.values() for d,k,*_ in rows)
+    bars,daily=prices(dates,books,nodes,misses)
     ix={d:i for i,d in enumerate(dates)}
     records=[]
     @lru_cache(None)
@@ -236,6 +279,8 @@ def build(end=END):
     if '加仓研究/S78-Add15' in paths:
         from timing import compare
         extra['timing']=compare(paths,dates)
+        if misses:
+            extra['timing']['seats']=seat_audit(misses,dates,ix,divs,bars,daily,paths,books)
     catalog.build(bars,end)
     catalog.save('life',dict(end=end,accounts=accounts,records=records,trials=trials,
                              tests=walk(trials,lambda k:BASE),**extra))

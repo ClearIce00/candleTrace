@@ -50,6 +50,7 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
             key=s+'-'+label
             ledger={}
             cfg=dict(options,three_only=True,audit=True,ledger=ledger,cooldown=5 if s=='S8' else 0)
+            if options.get('audit_seats'):cfg['misses']=[]
             if options.get('breadth_cap'):
                 cfg['breadth_cap']=breadth
             if prior:
@@ -64,6 +65,7 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
                 if not bar[2]<=price<=bar[1]:raise ValueError('成交越界')
                 f.append(round((price-bar[0])*(1 if side=='买' else -1)*qty,6))
             result[key]=dict(ledger=ledger,curve=curve,fills=fills,next=seq[-1])
+            if 'misses' in cfg:result[key]['misses']=cfg['misses']
             print(b,key,stats,flush=True)
     folder.mkdir(exist_ok=True)
     with gzip.open(folder/(b+'.gz'),'wt',encoding='utf8') as f:

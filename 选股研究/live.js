@@ -339,11 +339,11 @@ async function liveView(box){
         const state=await getLive('/core').catch(()=>null)
         if(!active())return
         if(state&&state.day!==initial?.day)return liveView(box)
-        $('corePanel').innerHTML=corePanel(state?.double,account,'双柱观察')+corePanel(state?.core,account)+corePanel(state?.timing,account,'加仓观察')
+        $('corePanel').innerHTML=corePanel(state?.recovery,account,'恢复观察')+corePanel(state?.double,account,'双柱观察')+corePanel(state?.core,account)+corePanel(state?.timing,account,'加仓观察')
         $('corePanel').onclick=async e=>{
           const {timingKey,timingIndex}=e.target.dataset
           if(!timingKey)return
-          const node=(state.double?.rows[timingKey]||state.timing.rows[timingKey]).nodes[+timingIndex]
+          const node=(state.recovery?.rows[timingKey]||state.double?.rows[timingKey]||state.timing.rows[timingKey]).nodes[+timingIndex]
           const target=$('timingPlot')
           target.hidden=false
           target.textContent='读取当日已完成采样柱…'

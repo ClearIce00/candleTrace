@@ -1,7 +1,7 @@
 """加仓时序、模拟账户分离和全年历史归档核验。"""
 from pathlib import Path
 import json,gzip,sys
-from timing import PLANS,LIVE
+from timing import PLANS,LIVE,OBSERVE
 from backtest import TIMES,simulate
 from cap_run import Rows
 from core_live import start,advance,ACCOUNTS
@@ -28,6 +28,25 @@ def size(values):
     return sum(f[6] for f in fills)
 assert size([.6,.6])>size([.59,.7])==size([])>0
 
+from check_core import bars
+for rule,expected in [('five','0940'),('all','0950'),('hold','0940'),('lead','0940')]:
+    for price in (9.2,9.9,10.1):
+        fills=Rows()
+        simulate('S78',[item['daily'],('乙',[],''),('丙',[],'')],[],fills,Rows(),
+                 config=dict(fragile=True,low_rule=rule),markets=bars(price))
+        assert fills[-1][2]==(expected if price==9.9 else '0935'),(rule,price,fills)
+
+def observe(breadth):
+    seed=dict(item,breadth=breadth)
+    prev=start(seed,OBSERVE)
+    args=(prev,seed,dict(d='乙',prior='甲',count=5,actions={}),{code:seq[:5]},OBSERVE)
+    result=advance(*args)
+    assert result==advance(*args) and len(result['rows'])==4
+    assert all(not r['ledger'] for r in prev['rows'].values())
+    return [r['ledger']['held'][code]['qty'] for r in result['rows'].values()]
+wide=observe([.6,.6])
+thin=observe([.59,.6])
+assert wide[:3]==thin[:3] and wide[1]==wide[3]>thin[3]
 initial=start(item,LIVE)
 assert len(ACCOUNTS)==7 and len(initial['rows'])==2
 
@@ -51,7 +70,7 @@ def read(key):
 catalog=read('catalog')
 x=read('life')['timing']
 rows=x['rows']
-assert len(rows)==41 and len(x['tests'])==117
+assert len(rows)==57 and len(x['tests'])==165
 assert x['tests']==walk(rows,lambda k:rows[k]['base'])
 for k,r in rows.items():
     item=catalog['加仓研究/'+k]
@@ -66,4 +85,4 @@ for k,r in rows.items():
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('41个账户、117个滚动验证与全部加仓节点通过')
+print('57个账户、165个滚动验证与全部加仓节点通过')

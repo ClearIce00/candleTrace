@@ -26,7 +26,35 @@ for n in (20,25,30):
         cfg=dict(transfer='双柱',allocation=n,**extra)
         FACTORS[name]=(cfg,f'双柱确认退出，单股{n}%，{title}。')
         PLANS['S78']['Entry'+name]=dict(fragile=True,add15=True,edge_entry=True,**cfg)
+RECOVERY={}
+for n in (25,30):
+    for mode,label in [('Steps','回撤达3%、5%、8%时预算依次为八成、六成、四成，回升逐档恢复'),
+                       ('Rebound','回撤达5%减半，连续两个净值上涨日后恢复至八成'),
+                       ('Wide','回撤达5%减半，前两日上涨占比均达60%时恢复全额')]:
+        RECOVERY[mode+str(n)]=(dict(allocation=n,restore=mode,breadth_cap=mode=='Wide'),label,'EntryDoubleReduce'+str(n))
+for mode,cfg,label in [
+    ('Firm',dict(quality='firm'),'首买信号柱收在振幅上半区'),
+    ('Near',dict(quality='near'),'首买信号收价距分时均价不超过1%'),
+    ('Quiet',dict(quality='quiet'),'首买信号柱量不超过前两根有效相邻柱均量的两倍'),
+    ('Sector',dict(theme=0),'首买行业涨幅非负'),
+    ('Probe',dict(first_fraction=.35),'S7 首次试仓占目标35%'),
+    ('Weak',dict(weak15=True),'S7 买入后三根有量柱收盘低于成本和均价则挂卖'),
+    ('Wait5',dict(low_rule='five'),'低开等待5分钟'),
+    ('Wait15',dict(low_rule='all'),'低开等待15分钟'),
+    ('Hold',dict(low_rule='hold'),'低开等5分钟，站上开盘价和均价才继续等，最多15分钟'),
+    ('Lead',dict(low_rule='lead'),'低开等5分钟，强于行业才继续等，最多15分钟')]:
+    RECOVERY[mode]=(cfg,label,'EntryDouble')
+for name,(cfg,label,base) in RECOVERY.items():
+    key='EntryNext'+name
+    desc='双柱退出。'+(f'单股目标{cfg["allocation"]}%。' if 'allocation' in cfg else '')+label+'。'
+    if 'low_rule' in cfg:desc+='仅 S7 首日趋势破坏或首三柱失败的次日，柱开亏损达7%立即放行。'
+    FACTORS[key[5:]]=(cfg,desc)
+    PLANS['S78'][key]=dict(PLANS['S78']['EntryDouble'],**cfg)
 LIVE={'S78-'+k:('S78',dict(v)) for k,v in PLANS['S78'].items() if k in ('Add15','EntryAdd15')}
+
+
+OBSERVE={'S78-'+k:('S78',dict(PLANS['S78'][k])) for k in
+         ('EntryDouble','EntryDoubleCap25','EntryDoubleCap30','EntryDoubleBreadth25')}
 
 
 def note(k):
@@ -47,6 +75,8 @@ def compare(paths,dates):
         base='S78-'+('Entry' if key.startswith('Entry') else '')+'Add15'
         if key.startswith('EntryDouble') and key!='EntryDouble':
             base='S78-EntryDouble' if 'Cap' in key else 'S78-EntryDoubleCap'+key[-2:]
+        if key.startswith('EntryNext'):
+            base='S78-'+RECOVERY[key[9:]][2]
         c,f=paths[group+k]
         if k==base and (c,f)!=paths['入场交叉/'+k]:
             raise ValueError('基准逐日或成交不一致 '+k)

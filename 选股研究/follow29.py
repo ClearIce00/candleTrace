@@ -74,9 +74,39 @@ def breakdown():
     return {k:[round(v,2) for v in row] for k,row in totals.items()}
 
 
+def quality():
+    """按股票及入场柱合并重复信号，后验价格只用于诊断。"""
+    from live_feed import Tape,get
+    from market_sync import load
+    tape=Tape(get('行情'+DAY))
+    seen={}
+    for key,k,*_ in track()['rows']:
+        events=next(iter(load('盘中模拟',key)['accounts'].values()))['events']
+        buy=next(e for e in events if e['day']==DAY and e['code']==k and e['kind']=='成交' and e['side']=='买')
+        i=events[buy['signal']]['index']
+        seq=tape[k]
+        o,h,l,c,v,_,p,*_,sector=seq[i]
+        avg=events[buy['signal']].get('avg')
+        if not avg or not v or buy['index']!=i+1:raise ValueError('信号柱与成交柱不匹配')
+        def move(j):
+            return round(100*(seq[j][3]/buy['price']-1),2) if j<len(seq) and seq[j][4] else None
+        row=[round(100*(c/avg-1),2),round(sector,2),round(100*(c/p-1)-sector,2),
+             round(100*(c-l)/(h-l),1) if h>l else None,
+             round(2*v/(seq[i-1][4]+seq[i-2][4]),2) if i>=2 and min(seq[i-1][4],seq[i-2][4]) else None,
+             move(i+1),move(i+3),move(i+6),move(-1)]
+        bucket=seen.setdefault((k,TIMES[i]),[])
+        bucket.append(row)
+    for (k,t),values in seen.items():
+        if any(row!=values[0] for row in values):raise ValueError('同股同柱成交口径不同')
+        print(k,t,len(values),*values[0])
+
+
 if __name__=='__main__':
     import sys
-    if '--gap' in sys.argv:
+    if '--quality' in sys.argv:
+        print('股票 信号柱 账户数 距均价% 行业% 超额百分点 收盘位置% 相对量 买后5分% 15分% 30分% 收盘%')
+        quality()
+    elif '--gap' in sys.argv:
         print('股票 买入至收盘 隔夜 开盘至卖出 费用 净额 延后15分钟价差 延后30分钟价差 延后60分钟价差')
         for k,row in breakdown().items():print(k,*row)
     else:print(publish())

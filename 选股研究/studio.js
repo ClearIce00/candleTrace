@@ -356,11 +356,11 @@ function showTiming({rows,tests},pick,accounts,records){
   const cohorts=['S78-','S78-Entry']
   const link=k=>pick('加仓研究/'+k,k)
   const options=xs=>xs.map(x=>'<option>'+x+'</option>').join('')
-  host.innerHTML='<small>P0.8.7　/　双柱确认与动态仓位</small><h3>加仓时间、预算与退出</h3>'+
-    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位'])+'</select>'+
+  host.innerHTML='<small>P0.8.8　/　仓位恢复、承接质量与低开退出</small><h3>加仓时间、预算与退出</h3>'+
+    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出'])+'</select>'+
     '<select id="timingYear">'+options(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></div>'+
-    '<p>切换期间查看收益、回撤和资金利用率。点击账户进入规则与 K 线。差值为相对对照列的百分点，负回撤差表示回撤减小。</p>'+
-    '<div id="timingTable"></div><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
+    '<p>仓位恢复与同档 Reduce 对比，入场过滤和低开等待与 EntryDouble 对比。切换期间查看收益、回撤和资金利用率。点击账户进入规则与 K 线。差值为相对对照列的百分点，负回撤差表示回撤减小。</p>'+
+    '<div id="timingTable"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
     '<p>按平仓年统计。前两列涨跌相对首次买价，后两列涨跌相对实际卖价，均按交易等权平均。仅取价格齐全的次日首柱平仓，不能据此认定前日曾受阻。卖后涨幅未扣二次撮合成本，不能视作延迟退出收益。</p><div id="gapStudy"></div></details><h3>加仓时间敏感性 · 全期</h3>'+
     grid('确认时间 早退收益 回撤% 利用率% Entry收益 回撤% 利用率%',[10,15,20,30].map(n=>[n+' 分钟',...cohorts.flatMap(p=>{
       const m=rows[p+'Add'+n].metrics['全期']
@@ -375,11 +375,19 @@ function showTiming({rows,tests},pick,accounts,records){
     }))+'</details><hr>'
   const group=$('timingFamily'),year=$('timingYear')
   function draw(){
-    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
+    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
+    const period=k=>accounts['加仓研究/'+k].map(i=>records[i]).filter(r=>
+      year.value==='全期'||(year.value==='2024起'?r[3]>='2024':r[3].startsWith(year.value)))
+    const loss=a=>a.length?pct(100*a.filter(r=>r[8]<0).length/a.length):'—'
+    $('entryStudy').innerHTML=grid('版本 平仓 第三柱浮亏 最终亏损率 第三柱持平或盈利 最终亏损率 次日低开 次日首15分钟内卖出',items.map(([k])=>{
+      const trades=period(k)
+      const weak=trades.filter(r=>Number.isFinite(r[20])&&r[20]<0)
+      const strong=trades.filter(r=>Number.isFinite(r[20])&&r[20]>=0)
+      const low=trades.filter(r=>Number.isFinite(r[22])&&Number.isFinite(r[23])&&r[23]<r[22])
+      return [k,trades.length,weak.length,loss(weak),strong.length,loss(strong),low.length,low.filter(r=>r[33]===2&&r[4]<='0950').length]
+    }))
     const gaps=items.map(([k])=>{
-      const trades=accounts['加仓研究/'+k].map(i=>records[i]).filter(r=>r[33]===2&&r[4]==='0935'&&
-        [22,23,25,26].every(i=>Number.isFinite(r[i]))&&
-        (year.value==='全期'||(year.value==='2024起'?r[3]>='2024':r[3].startsWith(year.value))))
+      const trades=period(k).filter(r=>r[33]===2&&r[4]==='0935'&&[22,23,25,26].every(i=>Number.isFinite(r[i])))
       const avg=i=>trades.length?pct(trades.reduce((s,r)=>s+r[i],0)/trades.length):'—'
       return [k,trades.length,trades.filter(r=>r[8]<0).length,avg(22),avg(23),avg(25),avg(26),trades.filter(r=>r[25]>0).length]
     })
@@ -389,7 +397,8 @@ function showTiming({rows,tests},pick,accounts,records){
       return [link(k),r.base,pct(m.ret),num(m.dd),num(m.use),num(m.cost),num(m.ret-b.ret),num(m.dd-b.dd),num(m.use-b.use),m.count]
     }))
   }
-  if(rows['S78-EntryDoubleCap20'])group.selectedIndex=3
+  if(rows['S78-EntryNextFirm'])group.selectedIndex=4
+  else if(rows['S78-EntryDoubleCap20'])group.selectedIndex=3
   group.onchange=year.onchange=draw
   draw()
 }

@@ -260,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
                 from paper_daily import dates
                 day=next((d for d in dates() if archive_path('周期报告',d).exists()),None)
                 data=json.dumps(dict(
+                    double=load('双柱观察','当前') if archive_path('双柱观察','当前').exists() else None,
                     timing=load('加仓观察','当前') if archive_path('加仓观察','当前').exists() else None,
                     core=load('核心观察','当前') if archive_path('核心观察','当前').exists() else None,
                     rolling=load('周期报告',day)['rolling']['rows'] if day else {},

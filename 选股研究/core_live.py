@@ -33,6 +33,8 @@ def advance(prev,item,meta,tape,accounts=ACCOUNTS):
         ledger={}
         cfg=dict(opt,three_only=True,fragile=True,audit=True,bars={day:meta['count']},
                  ledger=ledger,resume=prev['rows'][k]['ledger'])
+        if opt.get('breadth_cap'):
+            cfg['breadth_cap']={prev['day']:item['breadth']}
         fills,curve,events,nodes=Rows(),Rows(),[],[]
         def record(**e):
             if e['kind'] in ('信号','成交','受阻'):
@@ -60,12 +62,13 @@ def sync(group=GROUP,accounts=ACCOUNTS):
     if not path(group,'当前').exists():
         if not timeline:return
         d=timeline[-1]
+        if group=='双柱观察' and get('行情'+d)['count']<48:
+            d=get('行情'+d)['prior']
         item=get('选股'+d)
         if not item or get('行情'+d)['count']!=48:return
         initial=start(item,accounts)
         write(group,d,initial)
         write(group,'当前',initial)
-        return
     state=load(group,'当前')
     for day in timeline:
         if day<state['day'] or day==state['start'] or day==state['day'] and state['count']==48:continue
@@ -81,6 +84,11 @@ def sync(group=GROUP,accounts=ACCOUNTS):
 def sync_timing():
     from timing import LIVE
     sync('加仓观察',LIVE)
+
+
+def sync_double():
+    from timing import OBSERVE
+    sync('双柱观察',OBSERVE)
 
 
 if __name__=='__main__':sync()

@@ -119,6 +119,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
     audit=config.get("audit",False)
     commission=config.get("fee",FEE)
     held, order = {}, {}
+    updays=(config.get("resume") or {}).get("updays",0)
     pause = 0
     worst = 0
     count = 0
@@ -209,6 +210,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 buy = side=="买"
                 gap_mode=config.get("gap_wait")
                 wait=config.get("delay_exit")
+                low=config.get("low_rule")
+                if low and not buy and i<3:
+                    opening=market[k][0]
+                    wait=0<opening[0]<opening[6] and (not i or low!="five")
+                    if wait and i and low in ("hold","lead"):
+                        prev=market[k][i-1]
+                        wait=prev[4]>0 and (prev[3]>=max(opening[0],amt[k]/vol[k]) if low=="hold"
+                                            else 100*(prev[3]/prev[6]-1)>prev[11])
                 if gap_mode and not buy and i<3:
                     opening=market[k][0]
                     wait=opening[4]>0 and ((opening[0]<opening[6])==(gap_mode=="低开"))
@@ -242,7 +251,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         cap,total,risk = limits
                     if config.get("allocation"):
                         cap=config["allocation"]
-                        if "breadth_cap" in config and min(config["breadth_cap"].get(yesterday) or [0])<.60:
+                        mode=config.get("restore")
+                        if mode=="Steps":
+                            cap*=.4 if last<=highwater*.92 else .6 if last<=highwater*.95 else .8 if last<=highwater*.97 else 1
+                        elif mode=="Rebound" and last<=highwater*.95:
+                            cap*=.8 if updays>=2 else .5
+                        elif mode=="Wide":
+                            if last<=highwater*.95 and min(config["breadth_cap"].get(yesterday) or [0])<.60:cap/=2
+                        elif config.get("breadth_cap") is not None and mode is None and min(config["breadth_cap"].get(yesterday) or [0])<.60:
                             cap=15
                         if config.get("reduce") and last<=highwater*.95:
                             cap/=2
@@ -321,6 +337,9 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 x=held[k]
                 avg=amt[k]/vol[k]
                 why=reason(x,bar,avg,i,phase,rules)
+                if config.get("weak15") and x["s"]=="S7" and x["age"]==1 and not why:
+                    x["observed"]=x.get("observed",0)+1
+                    if x["observed"]==3 and bar[3]<min(avg,x["price"]):why="买后承接走弱"
                 if config.get("fragile") and not why and x["s"]=="S7" and x["age"]==1:
                     x["samples"]=x.get("samples",0)+1
                     if x["samples"]==3 and bar[3]<min(avg,x["price"],bar[10]):
@@ -433,7 +452,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     if "extension" in x:why="续持结束"
                 if why:
-                    if (config.get("delay_exit") or config.get("gap_wait")) and x["age"]==1:
+                    if (config.get("delay_exit") or config.get("gap_wait") or config.get("low_rule")) and x["age"]==1:
                         x["failed_day"]=True
                     order[k]=("卖",x["s"],why,0)
                     record("信号", k, avg=avg, phase=phase)
@@ -466,6 +485,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         continue
                     if (config.get("require_sector") and not isfinite(seq[i][11])) or seq[i][11] < config.get("theme",-100):
                         continue
+                    quality=config.get("quality")
+                    if quality=="firm" and seq[i][3]<(seq[i][1]+seq[i][2])/2:continue
+                    if quality=="near" and abs(seq[i][3]-avg)>.01*avg:continue
+                    if quality=="quiet" and (i<2 or not min(seq[i-1][4],seq[i-2][4]) or seq[i][4]>seq[i-1][4]+seq[i-2][4]):continue
                     if config.get("edge_entry") and not 100*(seq[i][3]/seq[i][6]-1)>seq[i][11]:
                         continue
                     if name=="G" and (seq[i][3]<avg or not seq[i][11]>=0):
@@ -518,12 +541,14 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 record("信号", k, drawdown=dd*100)
             peak=nav
         peak=max(peak,nav)
+        updays=updays+1 if nav>last else 0
         last=nav
         highwater=max(highwater,nav)
         worst=max(worst,1-nav/highwater)
         curve.writerow([name,d,round(nav,2),round(cash,2),len(held),round((1-nav/highwater)*100,4),pause,
                         "|".join(sorted(order))])
     if "ledger" in config:
+        if config.get("restore")=="Rebound":config["ledger"]["updays"]=updays
         if config.get("repair"):config["ledger"]["repair"]=repair
         config["ledger"].update(held=held,pending=order,cash=cash,pause=pause,last_exit=last_exit,last=last,peak=peak,
                                 highwater=highwater,worst=worst,count=count,session=session)

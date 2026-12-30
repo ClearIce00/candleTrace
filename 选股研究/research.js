@@ -1,4 +1,4 @@
-let page='策略中心',playing=null,timer=null
+let page='晚间选股',playing=null,timer=null
 const palette=['#56dfcb','#ffb567','#8aabff','#f57a92','#c594ff','#92d887','#ffdb70','#e787cb','#5cd2ff','#a0acbe']
 const fmt=(x,p=false)=>x==null?'—':p?pct(x*100):num(x)
 const titles={'S1':'首板 · 首封不晚于11:30，换手3%至20%，开板不超过2次','S2':'题材至少3板 · 首封不晚于中位数且非最晚','S3':'新高或近10日两板 · 前高回撤5%至30%，当日下跌','S4':'近3日两日活跃 · 前15日涨停至少2次','S5':'高位跟随最高板梯队，低位要求近5日无板并放量，退潮不选','S6':'题材活跃 · 成交额前20%，近5日两板或10日强度前20%且为正','S7':'财报或产业确认 · 20日线抬升，偏离不低于−5%，日均成交额不低于2亿元','S8':'事件后1至5个交易日 · 当日涨幅至少2%，成交额不减','G':'接力、强势、产业事件至少两组命中，入场后锁定主路线'}
@@ -35,6 +35,7 @@ function view(key){
   $('research').hidden=!$('trading').hidden
   if(page==='交易复盘'){requestAnimationFrame(draw);return}
   const box=$('research')
+  box.onclick=null
   box.innerHTML=''
   if(studioPages.includes(page))studio(box,key)
   if(page==='实时模拟')liveView(box)

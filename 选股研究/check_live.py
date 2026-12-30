@@ -1,4 +1,5 @@
 """在临时目录中用真实历史柱测试采样边界和全部个独立账户，不写盘中资金。"""
+from functools import lru_cache
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
@@ -61,18 +62,35 @@ def check_roll():
     print('收盘预选',len(item['daily'][1]),len(candidates(item)))
     assert len(item['daily'][1])>500
 
+
+@lru_cache(maxsize=1)
+def real_fixture():
+    if (cache.BASE/'五分钟.npy').exists():return Market(),idx,days
+    # 新安装可直接读取同日期的沪深五分钟分区，避免要求旧版全年矩阵。
+    from reproduce import inputs
+    market,index,*_=inputs(('2026-10-16','2026-10-19'),True)
+    return market,index,market.days
+
+
+def fixture_picks(index):
+    picks=load('统计','候选')
+    if index is idx:return picks
+    return [[d,[r for r in rows if r[2] in index],phase] for d,rows,phase in picks]
+
+
 def check_tape():
     d='2026-10-16'
     j=days.index(d)
-    market=Market()
-    q=market.refs[j]
-    meta=dict(d=d,refs={k:q[n,:5].tolist() for k,n in idx.items() if q[n,0]>0},count=8)
-    picks=load('统计','候选')
-    items=[dict(daily=picks[i],breadth=[.7,.7],strong=list(idx)) for i in (j,j+1)]
+    market,index,calendar=real_fixture()
+    position=calendar.index(d)
+    q=market.refs[position]
+    meta=dict(d=d,refs={k:q[n,:5].tolist() for k,n in index.items() if q[n,0]>0},count=8)
+    picks=fixture_picks(index)
+    items=[dict(daily=picks[i],breadth=[.7,.7],strong=list(index)) for i in (j,j+1)]
     # 只提取真实前八根柱，不把未来行情给盘中计算。
     books=[]
     for i in range(8):
-        rows={k:[*market.raw[j,n,i].tolist(),*q[n,:3].tolist()] for k,n in idx.items() if q[n,0]>0 and market.raw[j,n,i,4]>0 and market.raw[j,n,i,5]>0}
+        rows={k:[*market.raw[position,n,i].tolist(),*q[n,:3].tolist()] for k,n in index.items() if q[n,0]>0 and market.raw[position,n,i,4]>0 and market.raw[position,n,i,5]>0}
         books.append(sealbar(rows))
     corp=actions()
     with TemporaryDirectory() as folder,patch.object(cache,'BASE',Path(folder)):
@@ -103,10 +121,10 @@ def check_tape():
             assert fills(a)==fills(results[1][key])
         print('全部账户前缀与重启一致，前八柱成交',sum(bool(e.get('price')) for a in results[1].values() for e in a))
 def check_resume():
-    market=Market()
-    picks=load('统计','候选')
+    market,index,_=real_fixture()
+    picks=fixture_picks(index)
     j=days.index('2026-10-16')
-    items=[dict(daily=picks[i],breadth=[.7,.7],strong=list(idx)) for i in range(j,j+3)]
+    items=[dict(daily=picks[i],breadth=[.7,.7],strong=list(index)) for i in range(j,j+3)]
     corp=actions()
     with TemporaryDirectory() as folder,patch.object(cache,'BASE',Path(folder)):
         run('完整',items,market,corp,{})

@@ -1,7 +1,7 @@
 // 统一入口只读取历史档案，模拟账本沿用原独立服务。
-const studioPages=['总览','策略中心','回测中心','逐笔复盘','策略诊断']
+const studioPages=['晚间选股','总览','策略中心','回测中心','逐笔复盘','策略诊断']
 const sections=[
-  ['总览'],['策略中心','选股研究','综合 G'],['回测中心','三股对照','策略对比','参数实验'],
+  ['晚间选股'],['总览'],['策略中心','选股研究','综合 G'],['回测中心','三股对照','策略对比','参数实验'],
   ['逐笔复盘','交易复盘','历史日线'],['策略诊断','独立实验','卖出研究'],
   ['实时模拟'],['模拟日报'],['数据中心','全市场','数据核验']]
 const navLabel=k=>({'逐笔复盘':'交易复盘','交易复盘':'原始工作台','模拟日报':'研究报告','三股对照':'历史对照档案'}[k]||k)
@@ -82,6 +82,7 @@ function explainStudy(id,r){
 }
 
 async function studio(box,key){
+  if(key==='晚间选股')return evening(box)
   box.innerHTML='<section>正在读取历史研究档案…</section>'
   try{
     const {rows,reports,z}=await library()
@@ -528,4 +529,182 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
   else if(rows['S78-EntryDoubleCap20'])group.selectedIndex=3
   group.onchange=year.onchange=draw
   draw()
+}
+
+
+let nightRefresh
+async function evening(box){
+  clearInterval(nightRefresh)
+  box.innerHTML='<section>读取收盘快照…</section>'
+  try{
+    const res=await fetch('/night',{cache:'no-store'})
+    if(!res.ok)throw Error('晚选服务暂不可用')
+    const days=await res.json()
+    const result=await (await fetch('/night/results')).json()
+    if(page!=='晚间选股')return
+    if(!days.length){
+      box.innerHTML='<section>暂无收盘名单。请启动模拟监控并等待完整的 48 根五分钟柱及收盘选股归档。<button id="retryNight">重新读取</button></section>'
+      $('retryNight').onclick=()=>evening(box)
+      if(result){
+        box.insertAdjacentHTML('beforeend','<section class="night" id="nightResult"></section>')
+        nightResults(result)
+      }
+      return
+    }
+    function render(i){
+      const paper=days[i].paper
+      const d=days[i],ratio=d.up/d.n,weak=ratio<.4||d.phase==='退潮'
+      const verified=days.slice(i,i+31).filter(x=>x.result).slice(0,30).flatMap(x=>x.result.rows)
+      const card=r=>{
+        const t=d.result?.rows.find(x=>x.k===r.k)
+        const plan=r.kind==='突破'?'5 分钟收过 '+r.h.toFixed(2)+' 且高于分时均价，题材过半上涨，等回测不破。跌回前高下方放弃。':
+          r.kind==='回踩'?'回测 5 日线附近后收回，收盘逐柱抬高且强于组内中位数。失守均线放弃。':
+          '观察 '+r.c.toFixed(2)+' 附近缩量回踩，5 分钟收回分时均价再确认。连续两柱收在参考价下方放弃。'
+        return `<article data-night="${r.k}"><button class="accent" data-chart="${r.k}"><b>${esc(r.name)}</b>　K线 ↗</button>　${esc(r.k)}　<span>${r.change>0?'+':''}${r.change}%</span>
+        <p><strong>热度 ${r.score??'—'}</strong>　${d.rows.indexOf(r)<3?'模拟候选':'仅跟踪'}　${esc(paper?.watch[r.k]||'待下一交易日')}<br><small>题材 / 强度 / 资金 / 收盘 / 趋势 / 共振 / 广度<br>${r.factors?.join('　')||'评分缺失'}</small></p>
+        <p>收盘 ${r.c.toFixed(2)}　最高 ${r.h.toFixed(2)}　MA5 ${r.line.toFixed(2)}　${r.amt} 亿</p>
+        <p>${esc(r.why)}</p><div>${r.kind}观察 · ${plan}</div>
+        <p>${t?'次日最高 '+t.peak.toFixed(2)+'%　收盘 '+t.close.toFixed(2)+'%':d.result?'次日无有效报价':'等待次日收盘验证'}</p></article>`
+      }
+      const group=route=>{
+        const stats=verified.filter(x=>x.route===route)
+        const rows=d.rows.filter(r=>r.route===route)
+        return `<h3>${route==='短线'?'01　短线热点':'02　真的不懂真的不会 · ZD 思路推演'}　<small>${rows.length} 只</small></h3>
+        <div class="nightList">${rows.map(card).join('')||'无符合条件的股票'}</div>
+        <p>截至本期验证日，近 30 期 · ${stats.length?stats.length+' 个有效样本，次日最高涨幅达 5% 的有 '+stats.filter(x=>x.hit).length+' 个，平均收盘涨幅 '+(stats.reduce((a,x)=>a+x.close,0)/stats.length).toFixed(2)+'%':'暂无已验证样本'}</p>`
+      }
+      box.innerHTML=`<section class="night"><select id="nightDate">${days.map((x,j)=>'<option '+(i===j?'selected':'')+'>'+esc(x.day)+'</option>').join('')}</select>
+      <button id="nightReload">刷新最新</button>　收盘复盘 → ${esc(d.result?.day||'下一交易日')} · 仅模拟观察
+      <h2>${weak?'防守优先，等待修复':ratio>.6?'普涨后看延续，防冲高回落':'震荡分化，观察板块确认'}　·　${esc(d.phase)}</h2>
+      有效池 ${d.n}　上涨 ${d.up}　下跌 ${d.down}　涨幅中位数 ${d.mid}%　涨停 ${d.boards}
+      <p>次日 09:45 看有效池上涨占比。低于 40% 只观察，40% 至 55% 等待，超过 55% 再看个股确认。高开超过 5%、封死无成交机会或同题材核心走弱均跳过。同方向只观察最强一只。</p>
+      <small>本机收盘快照 · 不同来源的成交额和换手率可能有差异 · ${esc(d.warnings.join(' / ')||'无采集告警')}</small>
+      ${days[i+1]?.result?'<p>上期 '+esc(days[i+1].day)+' · '+days[i+1].result.rows.filter(x=>x.hit).length+' / '+days[i+1].result.rows.length+' 只盘中达 5%，切换上期查看逐股复盘。</p>':''}
+      <div class="nightAccount"><b>晚选独立模拟 · 原序前三</b>　${paper?esc(paper.day)+'　已完成 '+paper.count+' 柱　净值 '+num(paper.nav/1000000,4)+'　现金 '+num(paper.cash,0)+'　持仓 '+esc(Object.keys(paper.book).join('、')||'空仓'):'初始资金 100 万 · 等待次日采样'}
+      <p>全部候选跟踪，09:45 广度超过 55% 才启用。09:45、10:00 检查价量和形态，下一柱模拟买入。各 30% 上限，最多三只，下一交易日 09:45 后尝试退出。卡片的题材观察计划供人工复盘，账户执行规则见下方。</p>
+      ${paper?nightOrders(paper.events):''}</div>
+      ${group('短线')}${group('ZD')}
+      ${d.result?'<h3>次日复盘 · 池外强股</h3><p>'+esc((d.result.missed||[]).map(x=>x[1]+' '+x[0]+' +'+x[2]+'%').join('　')||'暂无记录')+'</p><p>沪深非 ST、成交至少 3 亿、收涨至少 5% 的池外前五，仅作漏选复查。</p>':''}
+      <div id="nightResult"></div>
+      <details><summary>筛选方法与验证口径</summary>
+      <p>短线取 S1、S2、S4、S6、S8 命中数优先，再按成交额排序。涨幅至少 2%，成交至少 3 亿，收在日内振幅上部 30% 且不低于均价。与 ZD 重复时归入 ZD。</p>
+      <p>ZD 为项目推演，非本人荐股。用近 20 日涨停原因多标签构组，至少 10 只，五日强度前 20% 或涨停至少 3 只且增加。取组内五日涨幅前三、站上 MA20 的主板股，每标签一只。相邻题材可能重叠。突破看近五日有板且非末三日连续板，回踩看近期新高且站上 MA5。</p>
+      <p>评分上限按 25 / 20 / 15 / 15 / 10 / 10 / 5 分配，非上涨概率。模拟要求早盘涨幅在 (0,5%]、强于前柱且在均价上方，突破须过昨高，承接或回踩须触及前收或 MA5 上方 1% 内。高开超 5% 跳过。人工板块判断不参与撮合。</p>
+      <p>次日最高和收盘均相对当日前收参考价，未扣成本，不代表可成交收益。阈值为研究假设，按期冻结，缺报价不计分。</p></details></section>`
+      box.onclick=e=>{
+        const order=e.target.closest('[data-order]')
+        if(order){
+          const [day,k]=order.dataset.order.split('|')
+          return nightChart(k,day,paper.events)
+        }
+        const el=e.target.closest('[data-night]')
+        if(el)nightChart(el.dataset.night,paper?.day||d.day,paper?.events||[])
+      }
+      if(result)nightResults(result)
+      $('nightDate').onchange=e=>render(e.target.selectedIndex)
+      $('nightReload').onclick=()=>evening(box)
+    }
+    render(0)
+    nightRefresh=setInterval(async()=>{
+      if(page!=='晚间选股'){clearInterval(nightRefresh);return}
+      if(document.hidden||document.querySelector('.nightDialog')||$('nightDate')?.selectedIndex!==0)return
+      try{
+        const next=await (await fetch('/night',{cache:'no-store'})).json()
+        if(page!=='晚间选股'||!next.length||$('nightDate')?.selectedIndex!==0)return
+        if(JSON.stringify(next)!==JSON.stringify(days)){days.splice(0,days.length,...next);render(0)}
+      }catch{if($('nightReload'))$('nightReload').textContent='更新失败 · 点击重试'}
+    },60000)
+  }catch(e){if(page==='晚间选股')box.textContent='晚间选股读取失败 · '+e.message}
+}
+
+
+function nightOrders(events){
+  return events.length?grid('日期 柱末 股票 操作 价格 数量 依据 已实现盈亏',events.map(x=>x.map((v,i)=>i===2?'<button data-order="'+x[0]+'|'+v+'">'+v+' ↗</button>':esc(v??'—')))):'<p>暂无成交</p>'
+}
+
+function nightResults(result){
+  const box=$('nightResult')
+  const modes=Object.keys(result.models)
+  const cell=x=>x[1]==null?'—':x[1]+'% / '+x[0]
+  function metrics(k,r){
+    return [k,...r.stats.map(cell),r.stats[1][2]+'%',r.ret+'%',r.dd+'%',r.sells,r.win==null?'—':r.win+'%']
+  }
+  const head='版本或年度 前1命中/样本 前3命中/样本 前5命中/样本 前3收盘均涨幅 净收益 最大回撤 卖出笔数 胜率'
+  box.innerHTML=`<h3>历史检验　${result.begin} — ${result.end} · ${result.days} 日</h3>
+    <p>次日最高涨幅 ≥ 5% 记为命中，要求 48 柱均有量。净收益为独立账户扣费后结果。缺标签或增量告警 ${result.gaps} 日，广度缺失 ${result.wideMissing} 日。历史题材由当日涨停原因代理。</p>
+    ${grid(head,modes.filter(k=>k!=='滚动').map(k=>metrics(k,result.models[k].total)))}
+    <h3>同期对照 · 2024 年起</h3>
+    ${grid(head,modes.map(k=>metrics(k,result.models[k].comparable)))}
+    <p>原序先 ZD 再短线，热度按总分排序，控偏离扣除高于 MA5 的偏离百分点。突破复核是事后探索，只验证 10:00 越过前 15 分钟高点的突破股，样本少，未参与滚动选型。所有版本历史净收益为负。</p>
+    <p>滚动仅用前两年净收益减最大回撤选型，按年锁定，跨年持仓延续。 ${Object.entries(result.folds).map(x=>x.join(' → ')).join('　')}</p>
+    <h3>年度与成交 <select id="nightMode">${modes.map(k=>'<option>'+k+'</option>').join('')}</select></h3><div id="nightLedger"></div>`
+  const select=$('nightMode')
+  select.onchange=()=>{
+    const model=result.models[select.value]
+    const a=model.audit
+    $('nightLedger').innerHTML='<p>前三名冲高命中 '+a.hits+' 次，其中高开超过 5% 有 '+a.open+' 次，09:45 前后首三柱已达标 '+a.early+' 次，收盘转跌 '+a.fade+' 次，同日模拟买入 '+a.bought+' 次。各项可重叠。</p>'+grid(head,Object.entries(model.annual).map(([y,r])=>metrics(y,r)))+nightOrders([...model.events].reverse())
+  }
+  box.onclick=e=>{
+    e.stopPropagation()
+    const order=e.target.closest('[data-order]')
+    if(!order)return
+    const [day,k]=order.dataset.order.split('|')
+    nightChart(k,day,result.models[select.value].events)
+  }
+  select.value='滚动'
+  select.onchange()
+}
+
+async function nightChart(k,d,orders){
+  const el=document.createElement('dialog')
+  el.className='nightDialog'
+  el.innerHTML='<button style="float:right">关闭 ×</button><h3>'+esc(k)+' · '+esc(d)+'　未复权</h3><div id="nightTools">读取行情…</div><div id="mQuote"></div><div id="mPlot"></div><div id="nightTech"></div><div hidden id="mNotes"></div><div id="nightMarks"></div>'
+  document.body.append(el)
+  el.onclose=()=>el.remove()
+  el.querySelector('button').onclick=()=>el.close()
+  el.showModal()
+  try{
+    const x=await (await fetch('/night/'+k+'/'+d)).json()
+    if(!el.open)return
+    const events=orders.filter(r=>r[2]===k&&r[0]<=d)
+    const marks=events.length?events:x.events
+    $('nightTools').innerHTML='<button>日 K</button> <button>5 分钟</button>　<span style="color:#ffbf61">MA5</span>　<span style="color:#60d7ed">MA10</span>　<span style="color:#d395ff">MA20</span>　点击柱查看指标'
+    function draw(minute){
+      const bars=minute?x.minute:x.bars
+      if(!bars.length){
+        $('mPlot').textContent='该日无可用行情'
+        $('mQuote').textContent=$('nightTech').textContent=''
+        return
+      }
+      marketChart({bars,news:[]})
+      const plot=$('mPlot'),svg=plot.firstChild
+      const low=Math.min(...bars.map(b=>b[3])),high=Math.max(...bars.map(b=>b[2]))
+      const px=i=>60+(i+.5)*1110/bars.length,py=p=>207-178*(p-low)/(high-low||1)
+      const c=bars.map(b=>b[4]/100)
+      const avg=a=>a.reduce((s,v)=>s+v,0)/a.length
+      const ma=(i,n)=>i<n-1?null:avg(c.slice(i+1-n,i+1))
+      const ema=(a,n)=>a.reduce((z,v,i)=>{z.push(i?z[i-1]+2*(v-z[i-1])/(n+1):v);return z},[])
+      const slow=ema(c,26),dif=ema(c,12).map((v,i)=>v-slow[i]),dea=ema(dif,9)
+      const lines=[5,10,20].map((n,j)=>'<polyline fill="none" stroke="'+['#ffbf61','#60d7ed','#d395ff'][j]+'" points="'+c.map((_,i)=>i<n-1?'':px(i)+','+py(ma(i,n)*100)).join(' ')+'"/>')
+      for(const r of marks){
+        const i=bars.findIndex(b=>b[0]===(minute?r[0]+' '+r[1]:r[0]))
+        if(i>=0)lines.push('<text x="'+(px(i)-7)+'" y="'+(r[3]==='买'?224:19)+'" fill="'+(r[3]==='买'?'#ff7185':'#40dcad')+'">'+r[3]+'</text>')
+      }
+      svg.insertAdjacentHTML('beforeend',lines.join(''))
+      function tech(i){
+        const a=c.slice(Math.max(0,i-19),i+1),mid=avg(a),sd=Math.sqrt(avg(a.map(v=>(v-mid)**2)))
+        const delta=c.slice(Math.max(1,i-13),i+1).map((v,j)=>v-c[Math.max(0,i-14)+j])
+        const sum=delta.reduce((s,v)=>s+Math.abs(v),0)
+        const rsi=sum&&i>=14?100*delta.reduce((s,v)=>s+Math.max(v,0),0)/sum:null
+        const f=v=>v==null?'—':v.toFixed(2)
+        $('nightTech').textContent=[5,10,20,60].map(n=>'MA'+n+' '+f(ma(i,n))).join('　')+'　成交量 '+num(bars[i][6],0)+' 股　RSI14（简单） '+f(rsi)+'　DIF '+f(dif[i])+'　DEA '+f(dea[i])+'　MACD '+f(2*(dif[i]-dea[i]))+'　BOLL20 '+(i<19?'—':[mid+2*sd,mid,mid-2*sd].map(f).join(' / '))
+      }
+      const click=plot.onclick
+      plot.onclick=e=>{click(e);const rect=svg.getBoundingClientRect();tech(Math.min(c.length-1,Math.max(0,Math.floor(((e.clientX-rect.left)*1200/rect.width-60)*c.length/1110))))}
+      tech(c.length-1)
+    }
+    $('nightMarks').textContent=marks.slice(-6).map(r=>r[0]+' '+r[1]+' '+r[3]+' '+r[4]+' × '+r[5]+' · '+r[6]).join('　')
+    $('nightTools').querySelectorAll('button').forEach((b,j)=>b.onclick=()=>draw(j===1))
+    draw(!x.bars.length&&x.minute.length)
+  }catch(e){if(el.open)$('nightTools').textContent='缺少本地行情或读取失败 · '+e.message}
 }

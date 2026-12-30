@@ -108,3 +108,18 @@ dialog::backdrop{background:#030914bf}dialog .scroll{max-height:55vh;overflow:au
 #timingStudy details{margin:14px 0}
 #timingStudy .scroll{max-height:480px}
 #timingStudy hr{margin:26px 0;border:none;border-top:1px solid #30465c}
+
+.night{padding:16px;line-height:1.65;white-space:normal}
+.nightList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}
+.night article{padding:16px;border:1px solid #31445a;border-radius:12px;background:#101f30;color:#d2deec}
+.night article b{font-size:18px;color:white}
+.night article div,.night h2{color:var(--accent)}
+.night small,.night article p:last-child{color:#a4b5cd}
+.night summary{cursor:pointer}
+
+.night article{cursor:pointer}
+.night article:hover{border-color:var(--accent)}
+.nightDialog{background:#101f30;border:1px solid #456079;color:#daebff;width:min(1120px,94vw);border-radius:14px;line-height:1.9}
+.nightDialog::backdrop{background:#020a17bb}
+.nightAccount,#nightTech{padding:14px;background:#15313c;border-radius:10px;margin:12px 0}
+#nightLedger .scroll{max-height:360px}

@@ -255,6 +255,18 @@ class Handler(BaseHTTPRequestHandler):
                 data=(json.dumps(dates()).encode() if path=='/reports' else
                       archive_path('日报',path.rsplit('/',1)[1]).read_bytes())
                 mime='application/json'
+            elif re.fullmatch(r"/night/[0-9]{6}/[0-9]{4}-[0-9]{2}-[0-9]{2}",path):
+                from night import chart
+                data=json.dumps(chart(*path.split('/')[2:]),ensure_ascii=False,allow_nan=False).encode()
+                mime='application/json'
+            elif path=="/night/results":
+                report=ROOT.parent/'docs/night.json'
+                data=report.read_bytes() if report.exists() else b'null'
+                mime='application/json'
+            elif path=="/night":
+                from night import reports
+                data=json.dumps(reports(),ensure_ascii=False,allow_nan=False).encode()
+                mime='application/json'
             elif path=="/core":
                 from market_sync import load,path as archive_path
                 from paper_daily import dates

@@ -36,6 +36,7 @@ def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra
         assert d==calendar[i]
         groups=industry(d) if callable(industry) else industry
         entries={}
+        quotes={} if hasattr(observer,'finish') else None
         j=i-start
         for _,k,h,l,c,v,a,st in rows:
             if k not in idx or not c or not v or not a:continue
@@ -50,6 +51,7 @@ def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra
             if j>=0:market.refs[j,idx[k]]=[ref,u,b,fmean(list(prices)[-5:])/f if prices else ref,fmean(prices)/f if prices else ref,c,valid,v]
             prices.append(c*f)
             if not valid:continue
+            if quotes is not None:quotes[k]=[k,d,'',c,ref,None,h,l,v,a]
             proof=[]
             for t,stamp,ok in reports[k]:
                 if stamp<d:
@@ -74,6 +76,7 @@ def prepare(db,year,begin,end,calendar,start,test,idx,market,industry=None,extra
         if observer:observer(hist)
         if j>=-1:
             p,state=select(hist,ranks=ranks.setdefault(d,{}) if ranks is not None else None)
+            if quotes is not None and j>=1:observer.finish(d,hist,series,quotes,p,state)
             seq.append((d,[x for x in p if (extra and x[0]!='S1原池') or x[0] in (('G',) if industry else ('S3','S7'))],state))
         if i%50==0:print(d,len(entries),flush=True)
     assert len(seq)==len(test)+1

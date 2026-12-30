@@ -242,6 +242,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         cap,total,risk = limits
                     if config.get("allocation"):
                         cap=config["allocation"]
+                        if "breadth_cap" in config and min(config["breadth_cap"].get(yesterday) or [0])<.60:
+                            cap=15
                         if config.get("reduce") and last<=highwater*.95:
                             cap/=2
                         elif config.get("recover") and last<=highwater*.975:

@@ -20,6 +20,14 @@ for n in (2,3,4,6):
              config=PLANS['S78']['Add'+str(5*n)])
     assert [f[2] for f in fills]==[TIMES[1],TIMES[1+n]]
 
+# 只看前两个已收盘交易日，边界包含60%，缺少数据按低预算。
+def size(values):
+    fills=Rows()
+    cfg=dict(PLANS['S78']['EntryDoubleBreadth30'],breadth_cap={'甲':values})
+    simulate('S78',[item['daily'],('乙',[],'')],[],fills,Rows(),markets={'乙':{code:seq}},config=cfg)
+    return sum(f[6] for f in fills)
+assert size([.6,.6])>size([.59,.7])==size([])>0
+
 initial=start(item,LIVE)
 assert len(ACCOUNTS)==7 and len(initial['rows'])==2
 
@@ -43,7 +51,7 @@ def read(key):
 catalog=read('catalog')
 x=read('life')['timing']
 rows=x['rows']
-assert len(rows)==32 and len(x['tests'])==90
+assert len(rows)==41 and len(x['tests'])==117
 assert x['tests']==walk(rows,lambda k:rows[k]['base'])
 for k,r in rows.items():
     item=catalog['加仓研究/'+k]
@@ -58,4 +66,4 @@ for k,r in rows.items():
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('32个账户、90个滚动验证与全部加仓节点通过')
+print('41个账户、117个滚动验证与全部加仓节点通过')

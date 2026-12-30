@@ -17,6 +17,15 @@ FACTORS={
 }
 PLANS={'S78':{p+k:dict(fragile=True,add15=True,edge_entry=bool(p),**cfg)
               for p in ('','Entry') for k,(cfg,_) in FACTORS.items()}}
+for n in (20,25,30):
+    for mode,extra,title in [
+        ('Cap',{},'固定目标'),
+        ('Breadth',dict(breadth_cap=True),'上日两项市场广度均达60%用目标，否则降至15%'),
+        ('Reduce',dict(reduce=True),'上日净值较峰值回撤达5%后目标减半')]:
+        name=f'Double{mode}{n}'
+        cfg=dict(transfer='双柱',allocation=n,**extra)
+        FACTORS[name]=(cfg,f'双柱确认退出，单股{n}%，{title}。')
+        PLANS['S78']['Entry'+name]=dict(fragile=True,add15=True,edge_entry=True,**cfg)
 LIVE={'S78-'+k:('S78',dict(v)) for k,v in PLANS['S78'].items() if k in ('Add15','EntryAdd15')}
 
 
@@ -36,6 +45,8 @@ def compare(paths,dates):
     for key in PLANS['S78']:
         k='S78-'+key
         base='S78-'+('Entry' if key.startswith('Entry') else '')+'Add15'
+        if key.startswith('EntryDouble') and key!='EntryDouble':
+            base='S78-EntryDouble' if 'Cap' in key else 'S78-EntryDoubleCap'+key[-2:]
         c,f=paths[group+k]
         if k==base and (c,f)!=paths['入场交叉/'+k]:
             raise ValueError('基准逐日或成交不一致 '+k)

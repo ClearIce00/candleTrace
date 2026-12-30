@@ -40,6 +40,8 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
         market,_,daily,cash,factors,_,_=data
         days=[(d,[x for x in p if x[0] in ('S7','S8')] if market_ok('regime',factors[d][0],state) else [],state)
               for d,p,state in daily]
+    breadth=({prior:item['breadth']} if b>EXTRA_DAY else {} if b==EXTRA_DAY
+             else {d:factors[d][0] for d,_,_ in days})
     old=read(prior,folder) if prior else {}
     result={}
     for s in ('S7','S8','S78'):
@@ -48,6 +50,8 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
             key=s+'-'+label
             ledger={}
             cfg=dict(options,three_only=True,audit=True,ledger=ledger,cooldown=5 if s=='S8' else 0)
+            if options.get('breadth_cap'):
+                cfg['breadth_cap']=breadth
             if prior:
                 cfg['resume']=old[key]['ledger']
                 if seq[0][0]!=old[key]['next'][0]:raise ValueError('跨期断档')

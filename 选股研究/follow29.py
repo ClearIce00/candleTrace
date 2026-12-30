@@ -46,4 +46,37 @@ def publish():
     return sample
 
 
-if __name__=='__main__':print(publish())
+def breakdown():
+    # 按原股数拆分模拟损益。延迟卖出仅比柱开价，不假设一定能成交。
+    from live_feed import get
+    from market_sync import load
+    sample=track()
+    d=sample['next']
+    if not d or get('行情'+d)['count']<13:
+        raise ValueError('等待次日第十三根五分钟柱')
+    bars=[load('模拟柱',d+'-'+TIMES[i]) for i in (3,6,12)]
+    totals={}
+    for key,k,_,_,_,_,opening,_,time,price,net,close,_ in sample['rows']:
+        if time!=d+' '+TIMES[0] or None in (net,close,opening):
+            raise ValueError('存在未完整匹配的次日首柱交易')
+        events=next(iter(load('盘中模拟',key)['accounts'].values()))['events']
+        sell,=[e for e in events if e['kind']=='成交' and e['side']=='卖' and
+               e['code']==k and e['day']==d and e['index']==0]
+        qty=sell['qty']
+        fee=sell['fee']+sum(e['fee'] for e in events if e['day']==DAY and e['code']==k
+                              and e['kind']=='成交' and e['side']=='买')
+        if any(k not in b or not b[k][4] for b in bars):
+            raise ValueError('延迟观察缺报价')
+        row=[net+fee-(price-close)*qty,(opening-close)*qty,(price-opening)*qty,-fee,net,
+             *[(b[k][0]-opening)*qty for b in bars]]
+        totals[k]=[a+b for a,b in zip(totals.get(k,[0]*len(row)),row)]
+    totals['合计']=[sum(col) for col in zip(*totals.values())]
+    return {k:[round(v,2) for v in row] for k,row in totals.items()}
+
+
+if __name__=='__main__':
+    import sys
+    if '--gap' in sys.argv:
+        print('股票 买入至收盘 隔夜 开盘至卖出 费用 净额 延后15分钟价差 延后30分钟价差 延后60分钟价差')
+        for k,row in breakdown().items():print(k,*row)
+    else:print(publish())

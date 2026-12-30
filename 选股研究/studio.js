@@ -629,7 +629,7 @@ function nightOrders(events){
 
 function nightResults(result){
   const box=$('nightResult')
-  const modes=Object.keys(result.models).filter(k=>k!=='主力验证'||result.coverage?.main)
+  const modes=Object.keys(result.models).filter(k=>k!=='主力验证'||result.models[k].total.stats[0][0])
   const cell=x=>x[1]==null?'—':x[1]+'% / '+x[0]
   function metrics(k,r){
     return [k,...r.stats.map(cell),r.stats[1][2]+'%',r.ret+'%',r.dd+'%',r.sells,r.win==null?'—':r.win+'%']
@@ -640,7 +640,7 @@ function nightResults(result){
     ${grid(head,modes.filter(k=>!k.endsWith('滚动')&&k!=='主力验证').map(k=>metrics(k,result.models[k].total)))}
     <h3>同期对照 · 2024 年起</h3>
     ${grid(head,modes.filter(k=>k!=='主力验证').map(k=>metrics(k,result.models[k].comparable)))}
-    <p>早五、早十、早十五分别于 09:35 / 09:40 / 09:45 收柱确认，下一柱模拟。龙头、承接评分、方向流均以早十为基准。回踩确认要求第三柱放量收回均价。方向流为红绿柱成交额差占比，覆盖 ${result.coverage?.pressure} 个样本。主力净额覆盖 ${result.coverage?.main} 个可验证样本，缺报不参与。</p>
+    <p>早五、早十、早十五分别于 09:35 / 09:40 / 09:45 收柱确认，下一柱模拟。龙头、承接评分、方向流均以早十为基准。回踩确认要求第三柱放量收回均价。方向流为红绿柱成交额差占比，覆盖 ${result.coverage?.pressure} 个样本。主力净额覆盖 ${result.coverage?.main} 个候选样本，历史主力组只有整期齐全才排序，零完整期时不展示收益。</p>
     <p>早盘滚动 · ${Object.entries(result.early||{}).map(x=>x.join(' → ')).join('　')}</p>
     <p>原序先 ZD 再短线，热度按总分排序，控偏离扣除高于 MA5 的偏离百分点。突破复核是事后探索，只验证 10:00 越过前 15 分钟高点的突破股，样本少，未参与滚动选型。历史表现不保证未来收益。</p>
     <p>滚动仅用前两年净收益减最大回撤选型，按年锁定，跨年持仓延续。 ${Object.entries(result.folds).map(x=>x.join(' → ')).join('　')}</p>
@@ -660,6 +660,9 @@ function nightResults(result){
   }
   select.value='滚动'
   select.onchange()
+  const panel=document.createElement('div')
+  box.prepend(panel)
+  nightExits(panel)
 }
 
 async function nightChart(k,d,orders){
@@ -770,4 +773,40 @@ function nightLine(x,d,marks){
   }
   point(a.at(-1))
   $('nightTech').textContent=(x.detail?'腾讯逐分钟 · 首笔含集合竞价':'五分钟采样 · 非逐分钟')+'　蓝线 价格　黄线 累计成交均价　下方 成交量　'+(x.tips.length?'B? '+x.tips[0][0]+' · '+x.tips[0][1]+' 元':'无回踩确认点')
+}
+
+
+async function nightExits(box){
+  try{
+    const models=await (await fetch('/night/exits')).json()
+    if(!models||!box.isConnected)return
+    const summary=Object.entries(models).map(([name,m])=>[name,m.total.ret+'%',m.total.dd+'%',m.total.sells,m.recent.ret+'%',m.recent.dd+'%',m.loss])
+    box.innerHTML=`<h3>早盘亏损审计与尾盘建仓　<select aria-label="退出实验" id="nightExitMode"></select></h3>
+      <p>使用上一交易日晚选原序前三，早十于 09:40、尾盘于 14:40 复核，下一柱模拟。定时在次日 09:45 后卖，开盘在 09:35 后卖。竞价代理用首柱开价及该柱成交量约束，不能证明竞价成交。续持要求高于昨收及累计均价，最迟午后首柱尝试卖出。</p>
+      ${grid('实验 区间收益 最大回撤 完成笔数 2024起收益 同期回撤 亏损笔数',summary)}
+      <p>滚动账户从 2024 年开始。每年用前两年净收益减回撤选退出规则，排除竞价代理。不同退出时点会影响资金占用和后续可买机会。</p>
+      <div id="nightLoss"></div>`
+    const select=box.querySelector('select'),detail=box.querySelector('#nightLoss')
+    for(const name of Object.keys(models))select.add(new Option(name,name))
+    select.onchange=()=>{
+      const m=models[select.value]
+      const stage=m.parts.map(n=>num(n/10000))
+      detail.innerHTML=`<h3>${esc(select.value)} · 亏损分解</h3>
+      <p>${m.loss} 笔亏损中 ${m.complete} 笔可拆分。仅统计亏损样本，各段按金额加总，正数代表该段回升。缺开盘或延迟至另一日卖出的记录不参与拆分。</p>
+      ${grid('买入至收盘（万元） 隔夜跳空 开盘至卖出 合计',[stage])}
+      <p>${Object.entries(m.folds).map(([y,s])=>y+' → '+s).join('　')}</p>
+      ${grid('年度 收益 回撤 卖出 胜率',Object.entries(m.annual).map(([y,a])=>[y,a.ret+'%',a.dd+'%',a.sells,a.win==null?'—':a.win+'%']))}
+      <details><summary>逐笔归因 · 按亏损额排序，点击代码查看 K 线</summary>
+      ${grid('入场日 股票 入场至收盘 隔夜 开盘后 净损益 卖出日',[...m.trades].sort((a,b)=>a.net-b.net).map(t=>[t.entry,'<button data-order="'+t.end+'|'+t.k+'">'+t.k+'</button>',t.intra,t.exit==null?'—':t.gap,t.exit??'—',t.net,t.end]))}</details>
+      <details><summary>全部买卖节点</summary>${nightOrders([...m.events].reverse())}</details>`
+    }
+    box.onclick=e=>{
+      e.stopPropagation()
+      const target=e.target.closest('[data-order]')
+      if(!target)return
+      const [d,k]=target.dataset.order.split('|')
+      nightChart(k,d,models[select.value].events)
+    }
+    select.onchange()
+  }catch{box.textContent='退出实验加载失败，请刷新。'}
 }

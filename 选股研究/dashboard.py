@@ -259,6 +259,10 @@ class Handler(BaseHTTPRequestHandler):
                 from night import chart
                 data=json.dumps(chart(*path.split('/')[2:]),ensure_ascii=False,allow_nan=False).encode()
                 mime='application/json'
+            elif path=="/night/exits":
+                report=ROOT.parent/'docs/night_exit.json'
+                data=report.read_bytes() if report.exists() else b'null'
+                mime='application/json'
             elif path=="/night/results":
                 report=ROOT.parent/'docs/night.json'
                 data=report.read_bytes() if report.exists() else b'null'

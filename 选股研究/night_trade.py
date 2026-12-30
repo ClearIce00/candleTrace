@@ -14,6 +14,7 @@ def account():
 
 
 def ordered(rows,mode):
+    if mode=='主力验证' and any(r.get('main') is None for r in rows):return []
     if mode in OPEN:
         field={'龙头':'leader','承接评分':'quality','方向流':'pressure','主力验证':'main'}.get(mode)
         if not field:return rows
@@ -40,7 +41,21 @@ def opening(seq,i,ref,u,mode):
     return '确认，等待下一柱'
 
 
-def advance(state,report,day,mode='热度'):
+def sell_signal(rule,i,seq,ref):
+    # 只读前面已结束的柱。首柱开价只是集合竞价的价格代理。
+    if rule=='竞价代理':return '预设竞价退出 · 首柱开价代理'
+    if rule=='开盘':return '开盘五分钟后退出' if i>=1 else ''
+    if i<3:return ''
+    if rule!='续持':return '次日09:45到时退出'
+    if i>=24:return '续持至午后首柱'
+    past=seq[:i]
+    if not all(valid(b) for b in past):return '续持数据不全'
+    avg=sum(b[5] for b in past)/sum(b[4] for b in past)
+    if past[-1][3]<=max(ref,avg):return '失守昨收或均价'
+    return ''
+
+
+def advance(state,report,day,mode='热度',*,tail=False,exit_rule='定时'):
     d=day['day']
     book=state['book']
     cash=state['cash']
@@ -55,6 +70,7 @@ def advance(state,report,day,mode='热度'):
     rows=ordered(report['rows'],mode)
     early=mode in OPEN
     times=({'早五':(0,),'早十五':(2,),'回踩确认':(2,)}.get(mode,(1,)) if early else (2,5))
+    if tail:times=(43,)
     watch=state['watch']
     bars=day['bars']
     count=day.get('count',48)
@@ -67,7 +83,7 @@ def advance(state,report,day,mode='热度'):
             if not valid(seq[i]):continue
             p['last']=c
             if p['entry']==d:continue
-            if i>=3 and not p.get('exit'):p['exit']='次日09:45到时退出'
+            if not p.get('exit'):p['exit']=sell_signal(exit_rule,i,seq,ref)
             if not p.get('exit') or o<=b or v*.05<p['qty']:continue
             price=audited_fill(o,h,l,u,b,False,.001)
             gross=price*p['qty']

@@ -1,6 +1,6 @@
 """收盘因子仅使用选股日五分钟行情。主力口径与方向成交额分列。"""
 from market_sync import load,path,write
-from night_flow import GROUP
+from night_flow import GROUP,published
 from snapshot import ROOT
 
 OPEN=['早五','早十','早十五','龙头','承接评分','方向流','回踩确认','主力验证']
@@ -11,9 +11,9 @@ def enrich(rows,quotes,d):
         k=r['k']
         seq=quotes.get(k,[])
         r['pressure']=None
-        r['main']=None
+        r['main']=published(d,k,r['c']).get('ratio')
         if path(GROUP,d+k).exists():
-            r['main']=(load(GROUP,d+k).get('flow') or {}).get('ratio')
+            r['main']=(load(GROUP,d+k).get('flow') or {}).get('ratio',r['main'])
         heat,strength,amount,close,trend,votes,wide=r['factors']
         r['leader']=round(heat+strength+votes+close,2)
         r['quality']=None

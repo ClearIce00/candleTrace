@@ -6,6 +6,24 @@ from urllib.request import urlopen
 from live_quotes import symbol,now
 from market_sync import path,load,write
 
+from pathlib import Path
+import csv
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def public_records():
+    with Path(__file__).with_suffix('.csv').open(encoding='utf8') as f:
+        return {(r['日期'],r['代码']):r for r in csv.DictReader(f)}
+
+
+def published(d,k,c):
+    row=public_records().get((d,k))
+    if row and abs(float(row['收盘'])-c)<.005 and ('RB'+d.replace('-','')) in row['报道']:
+        return dict(main=float(row['主力净额元']),ratio=float(row['净占比']),source='证券之星',url=row['报道'])
+    return {}
+
+
 GROUP='晚选分时'
 pool=ThreadPoolExecutor(3)
 jobs={}

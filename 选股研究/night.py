@@ -190,8 +190,10 @@ def chart(k,d):
                     [str(file),k,d]).fetchall():
                     minute.append([d+' '+t,*[round(x*100) for x in (o,h,l,c)],a,v])
             finally:db.close()
-    from night_flow import GROUP,study
+    from night_flow import GROUP,study,published
     extra=load(GROUP,d+k) if path(GROUP,d+k).exists() else {}
     bars=[data[t] for t in sorted(data)[-120:]]
     limit=get('行情'+d,{}).get('refs',{}).get(k,[None,None])[1]
+    if bars and bars[-1][0]==d and not extra.get('flow'):
+        extra['flow']=published(d,k,bars[-1][4]/100) or None
     return dict(bars=bars,minute=minute,events=events,**study(bars,minute,extra,d,limit))

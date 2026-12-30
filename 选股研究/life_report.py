@@ -279,6 +279,9 @@ def build(end=END):
     if '加仓研究/S78-Add15' in paths:
         from timing import compare
         extra['timing']=compare(paths,dates)
+        if 'S78-EntryPFlow' in extra['timing']['rows']:
+            from priority_report import build as priority
+            extra['timing']['priority']=priority(paths,accounts,records,extra['timing']['rows'])
         if misses:
             extra['timing']['seats']=seat_audit(misses,dates,ix,divs,bars,daily,paths,books)
     catalog.build(bars,end)

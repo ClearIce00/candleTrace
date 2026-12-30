@@ -282,8 +282,8 @@ async function showLife(panel,rows,pick){
       }
       filter.onchange()
     }
-    if(timing)showTiming(timing,pick,accounts,records,([day,code,time])=>{
-      chosenStudy='加仓研究/S78-EntryDouble';studyYear='全期';studyTicker=code;studyDay=day;studyTime=time;view('逐笔复盘')
+    if(timing)showTiming(timing,pick,accounts,records,([day,code,time],strategy='S78-EntryDouble')=>{
+      chosenStudy='加仓研究/'+strategy;studyYear='全期';studyTicker=code;studyDay=day;studyTime=time;view('逐笔复盘')
     })
     if(edge)showEdge(edge,records,pick,(g)=>{
       key.value='入场交叉/S78-Base';year.value='全期';render()
@@ -353,16 +353,60 @@ function showEdge(edge,records,pick,openCases){
   }
 }
 
-function showTiming({rows,tests,seats},pick,accounts,records,openSeat){
+function showProfit(priority,records,openSeat){
+  const root=$('profitStudy')
+  const {stats,tests}=priority
+  root.innerHTML='<h3>利润来源 · 全期已平仓</h3><select id="profitKey">'+Object.keys(stats).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select><div id="profitDetail"></div>'+
+    '<details><summary>同柱排序 · 哪些盈利交易被替换</summary><p>按代码、首买日和成交柱匹配 EntryDouble 与实验版的已平仓交易。差异包含后续资金与持仓路径变化，大盈利按净收益率至少 10% 统计。</p>'+
+    grid('版本 共同笔数 原版独有 原版独有净额 实验独有 实验独有净额 共同净额差 少掉大盈利 新增大盈利',priority.comparison.map(([k,n,g,a,h,b,c,l,w])=>[k,n,g,num(a),h,num(b),num(c),l,w]))+'</details>'+
+    '<details><summary>半年滚动验证与路径压力 · 2024 至 2026</summary><p>每次按前四个半年累计收益减最大回撤与对照比较，平分保留对照。胜出按下一半年收益比较。重排连续 20 日收益块 300 次，报告最大回撤第 95 百分位，不重新撮合。</p>'+
+    grid('版本 入选次数 胜出次数 回撤压力%',Object.keys(stats).map(k=>{
+      const a=tests.filter(t=>t[0]===k)
+      return [k,a.length?a.filter(t=>t[2]).length+'/6':'对照',a.length?a.filter(t=>t[3]>t[4]).length+'/6':'—',num(stats[k].risk)]
+    }))+grid('版本 半年 选用 实验收益 对照收益 实验回撤 对照回撤',tests.map(([k,y,p,a,b,c,d])=>[k,y,p?'实验':'对照',pct(a),pct(b),pct(c),pct(d)]))+'</details>'
+  const select=$('profitKey'),detail=$('profitDetail')
+  select.value='S78-EntrySeatBoth30'
+  select.onchange=()=>{
+    const k=select.value,{profit:p,risk}=stats[k]
+    const [w,l]=p.features
+    const monthly=Object.entries(stats[k].months)
+    const complete=monthly.filter(([m])=>m<'2026-12')
+    const wins=complete.filter(([,r])=>r>0).length
+    const ordered=complete.slice().sort((a,b)=>a[1]-b[1])
+    const med=([v,n])=>n?num(v)+' ('+n+')':'—'
+    detail.innerHTML='<p>净盈亏 '+num(p.net)+' 元，盈利交易合计 '+num(p.gross)+' 元。去掉贡献最高的五只股票后净盈亏 '+num(p.net-p.stocks.reduce((s,x)=>s+x[1],0))+' 元。重排压力回撤 '+pct(risk)+'。</p>'+
+      grid('盈利前列 净盈亏元 占全部盈利 剔除后净盈亏元',[10,20,50].map(n=>{
+        const v=p.top.slice(0,n).reduce((s,i)=>s+Math.max(records[i][8],0),0)
+        return [n,num(v),p.gross?pct(100*v/p.gross):'—',num(p.net-v)]
+      }))+
+      '<details open><summary>大盈利与亏损交易 · 中位数（有效笔数）</summary><p>大盈利按单笔净收益率至少 10% 分组。仅前三项在入场前可用，后续走势仅作诊断。缺数据不计。</p>'+
+      grid('指标 大盈利组 亏损组',[['笔数',w[0],l[0]],['净盈亏元',num(w[1]),num(l[1])],...['买前5日%','信号偏离均价%','昨日相对量变化%','买后15分钟%','买入日收盘%','持有交易日','最大浮盈%','净收益%'].map((s,i)=>[s,med(w[2][i]),med(l[2][i])])])+'</details>'+
+      '<details><summary>月度稳定性 · 完整月份盈利 '+wins+'/'+complete.length+'</summary><p>最差月份 '+ordered[0][0]+' '+pct(ordered[0][1])+'，最好月份 '+ordered.at(-1)[0]+' '+pct(ordered.at(-1)[1])+'。末月截至回放日，单列展示，不计入月度胜率。</p>'+
+      grid('年度 1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月',[2022,2023,2024,2025,2026].map(y=>[y,...monthly.filter(([m])=>m.startsWith(String(y))).map(([,v])=>pct(v))]))+'</details>'+
+      '<details><summary>平仓年、路线、持有时长与股票贡献</summary><p>各维度独立统计，不跨维度相加。剔除贡献只做账面扣减，不重算资金路径。</p>'+
+      grid('分组 平仓 盈利 净盈亏元',p.sources.map(([g,n,a,v])=>[g,n,a,num(v)]))+grid('股票 净盈亏元',p.stocks.map(([c,v])=>[c,num(v)]))+'</details>'+
+      '<details><summary>盈利交易前 50 · 点击股票复盘</summary>'+grid('股票 路线 买日 卖日 持有日 净盈亏元 净收益 退出原因',p.top.map(i=>{
+        const r=records[i]
+        return ['<button data-profit="'+i+'">'+esc(r[0])+'</button>',r[5],r[1],r[3],r[33],num(r[8]),pct(r[9]),esc(r[6])]
+      }))+'</details>'
+  }
+  detail.onclick=e=>{
+    const r=records[e.target.dataset.profit]
+    if(r)openSeat([r[1],r[0],r[2]],select.value)
+  }
+  select.onchange()
+}
+
+function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
   const host=$('timingStudy')
   const cohorts=['S78-','S78-Entry']
   const link=k=>pick('加仓研究/'+k,k)
   const options=xs=>xs.map(x=>'<option>'+x+'</option>').join('')
-  host.innerHTML='<small>P0.8.9　/　持仓机会成本与恢复机制</small><h3>加仓时间、预算与退出</h3>'+
-    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出','持仓机会成本'])+'</select>'+
+  host.innerHTML='<small>P0.9.0　/　同柱排序、利润来源与稳定性</small><h3>加仓时间、预算与退出</h3>'+
+    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出','持仓机会成本','同柱排序与交叉验证'])+'</select>'+
     '<select id="timingYear">'+options(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></div>'+
     '<p>仓位恢复与同档 Reduce 对比，入场过滤和低开等待与 EntryDouble 对比。切换期间查看收益、回撤和资金利用率。点击账户进入规则与 K 线。差值为相对对照列的百分点，负回撤差表示回撤减小。</p>'+
-    '<div id="seatAudit"></div><div id="timingTable"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
+    '<div id="seatAudit"></div><div id="timingTable"></div><div id="profitStudy"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
     '<p>按平仓年统计。前两列涨跌相对首次买价，后两列涨跌相对实际卖价，均按交易等权平均。仅取价格齐全的次日首柱平仓，不能据此认定前日曾受阻。卖后涨幅未扣二次撮合成本，不能视作延迟退出收益。</p><div id="gapStudy"></div></details><h3>加仓时间敏感性 · 全期</h3>'+
     grid('确认时间 早退收益 回撤% 利用率% Entry收益 回撤% 利用率%',[10,15,20,30].map(n=>[n+' 分钟',...cohorts.flatMap(p=>{
       const m=rows[p+'Add'+n].metrics['全期']
@@ -375,6 +419,7 @@ function showTiming({rows,tests,seats},pick,accounts,records,openSeat){
       const r=rows[k],m=r.metrics[y]
       return [k,r.base,y,num(d),w,pct(rows[r.base].metrics[y].ret),pct(m.ret),num(m.dd),pct(rows[w].metrics[y].ret)]
     }))+'</details><hr>'
+  if(priority)showProfit(priority,records,openSeat)
   const group=$('timingFamily'),year=$('timingYear')
   function draw(){
     const panel=$('seatAudit')
@@ -403,7 +448,8 @@ function showTiming({rows,tests,seats},pick,accounts,records,openSeat){
           i?'同柱换入':'弱股换出',a.length,a.filter(r=>r[8]>0).length,num(a.reduce((s,r)=>s+r[8],0)),a.length?pct(a.reduce((s,r)=>s+r[9],0)/a.length):'—']))
       panel.onclick=e=>{if(e.target.dataset.case!=null)openSeat(seats.cases[e.target.dataset.case])}
     }
-    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===5?(k.startsWith('S78-EntrySeat')||['S78-EntryDouble','S78-EntryNextHold','S78-EntryNextRebound25','S78-EntryNextRebound30'].includes(k)):group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
+    $('profitStudy').hidden=group.selectedIndex!==6
+    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===6?!!priority?.stats[k]:group.selectedIndex===5?(k.startsWith('S78-EntrySeat')||['S78-EntryDouble','S78-EntryNextHold','S78-EntryNextRebound25','S78-EntryNextRebound30'].includes(k)):group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
     const period=k=>accounts['加仓研究/'+k].map(i=>records[i]).filter(r=>
       year.value==='全期'||(year.value==='2024起'?r[3]>='2024':r[3].startsWith(year.value)))
     const loss=a=>a.length?pct(100*a.filter(r=>r[8]<0).length/a.length):'—'
@@ -425,7 +471,8 @@ function showTiming({rows,tests,seats},pick,accounts,records,openSeat){
       return [link(k),r.base,pct(m.ret),num(m.dd),num(m.use),num(m.cost),num(m.ret-b.ret),num(m.dd-b.dd),num(m.use-b.use),m.count]
     }))
   }
-  if(seats)group.selectedIndex=5
+  if(priority)group.selectedIndex=6
+  else if(seats)group.selectedIndex=5
   else if(rows['S78-EntryNextFirm'])group.selectedIndex=4
   else if(rows['S78-EntryDoubleCap20'])group.selectedIndex=3
   group.onchange=year.onchange=draw

@@ -81,6 +81,27 @@ OBSERVE={'S78-'+k:('S78',dict(PLANS['S78'][k])) for k in
 RECOVERY_LIVE={'S78-'+k:('S78',dict(PLANS['S78'][k])) for k in ('EntryNextRebound30','EntryNextWide30')}
 
 
+BOTH_LIVE={'S78-EntrySeatBoth30':('S78',dict(PLANS['S78']['EntrySeatBoth30']))}
+PRIORITY={}
+for mode,title in [('Flow','当日累计成交额大'),('Pull','距日内高点回落小'),('Range','日内振幅小'),
+                   ('Room','距涨停价空间大'),('Sector','行业涨幅高'),('Lead','相对行业涨幅高'),
+                   ('Calm','相对行业涨幅小'),('Close','信号柱收盘位置高')]:
+    PRIORITY[mode]=('EntryDouble',dict(tie=mode),f'同柱首买竞争剩余席位时，{title}者优先，同分沿用原顺序。')
+for short,parent in [('Both','SeatBoth30'),('Rebound','NextRebound30'),('Wide','NextWide30'),('Cap','DoubleCap30')]:
+    PRIORITY[short+'Guard']=('Entry'+parent,dict(open_filter='fade'),'开盘半小时距日高回落超过1%不买。')
+for n in (8,12):
+    PRIORITY['Guard'+str(n)]=('EntryPBothGuard',dict(fade_limit=n/1000),f'回落阈值改为{n/10}%。')
+for field,prefix,values,label in [('restore_dd','DD',(4,6),'降仓回撤'),('wide_line','Breadth',(54,66),'恢复广度'),
+                                  ('allocation','Size',(27,33),'单股目标')]:
+    for n in values:
+        PRIORITY[prefix+str(n)]=('EntrySeatBoth30',{field:n if field=='allocation' else n/100},f'{label}改为{n}%。')
+for name,(parent,delta,desc) in PRIORITY.items():
+    cfg=dict(PLANS['S78'][parent],**delta)
+    cfg.pop('audit_seats',None)
+    PLANS['S78']['EntryP'+name]=cfg
+    FACTORS['P'+name]=(cfg,'以 '+parent+' 为对照，双柱退出。'+desc)
+
+
 def note(k):
     name=k[4:].removeprefix('Entry')
     cfg,title=FACTORS[name]
@@ -103,6 +124,8 @@ def compare(paths,dates):
             base='S78-'+RECOVERY[key[9:]][2]
         if key.startswith('EntrySeat'):
             base='S78-EntryNextRebound'+key[-2:] if key.startswith(('EntrySeatBoth','EntrySeatEither')) else 'S78-EntryDouble'
+        if key[6:] in PRIORITY and key.startswith('EntryP'):
+            base='S78-'+PRIORITY[key[6:]][0]
         c,f=paths[group+k]
         if k==base and (c,f)!=paths['入场交叉/'+k]:
             raise ValueError('基准逐日或成交不一致 '+k)

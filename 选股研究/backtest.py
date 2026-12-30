@@ -258,8 +258,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     if config.get("allocation"):
                         cap=config["allocation"]
                         mode=config.get("restore")
-                        if mode in ("Both","Either") and last<=highwater*.95:
-                            score=int(updays>=2)+int(min(config["breadth_cap"].get(yesterday) or [0])>=.60)
+                        if mode in ("Both","Either") and last<=highwater*(1-config.get("restore_dd",.05)):
+                            score=int(updays>=2)+int(min(config["breadth_cap"].get(yesterday) or [0])>=config.get("wide_line",.60))
                             cap*=.5 if not score else .8 if mode=="Both" and score==1 else 1
                         elif mode=="Steps":
                             cap*=.4 if last<=highwater*.92 else .6 if last<=highwater*.95 else .8 if last<=highwater*.97 else 1
@@ -499,7 +499,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     if i<6 and config.get("open_filter"):
                         gate=config["open_filter"]
                         if (gate=="five" and i==0) or (gate=="quarter" and i<3):continue
-                        if gate=="fade" and seq[i][3]<.99*max(r[1] for r in seq[:i+1]):continue
+                        if gate=="fade" and seq[i][3]<(1-config.get("fade_limit",.01))*max(r[1] for r in seq[:i+1]):continue
                         if gate=="slope" and (vol[k]<=seq[i][4] or avg<(amt[k]-seq[i][5])/(vol[k]-seq[i][4])):continue
                         if gate=="retest" and not (i and seq[i][4]<seq[i-1][4] and seq[i][2]<=avg<=seq[i][3]):continue
                     quality=config.get("quality")
@@ -562,6 +562,24 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                                 and 100*(bar[3]/bar[6]-1)>bar[11]>=0):
                             order[k]=("买","S7","趋势修复重买",bar[2])
                             record("信号",k,avg=avg)
+                if config.get("tie"):
+                    fresh=[c for c in order if order[c][0]=="买" and c not in held]
+                    if len(fresh)>max(1,3-len(held)):
+                        def tie_score(c):
+                            seq=market[c]
+                            _,h,l,close,_,_,p,u,_,_,_,sector=seq[i]
+                            mode=config["tie"]
+                            if mode=="Flow":return amt[c]
+                            if mode=="Room":return u/close
+                            if mode=="Sector":return sector
+                            if mode=="Close":return (close-l)/(h-l) if h>l else 0
+                            if mode in ("Lead","Calm"):
+                                return (100*(close/p-1)-sector)*(1 if mode=="Lead" else -1)
+                            high=max(r[1] for r in seq[:i+1])
+                            if mode=="Pull":return close/high
+                            return (min(r[2] for r in seq[:i+1])-high)/p
+                        for c in sorted(fresh,key=tie_score,reverse=True):
+                            order[c]=order.pop(c)
         for k,x in held.items():
             x["mark"]=market[k][limit-1][3]
         nav=cash+sum(x["qty"]*x["mark"] for x in held.values())

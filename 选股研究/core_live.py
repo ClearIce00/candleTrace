@@ -62,7 +62,7 @@ def sync(group=GROUP,accounts=ACCOUNTS):
     if not path(group,'当前').exists():
         if not timeline:return
         d=timeline[-1]
-        if group in ('双柱观察','恢复观察') and get('行情'+d)['count']<48:
+        if group in ('双柱观察','恢复观察','双重恢复') and get('行情'+d)['count']<48:
             d=get('行情'+d)['prior']
         item=get('选股'+d)
         if not item or get('行情'+d)['count']!=48:return
@@ -94,6 +94,11 @@ def sync_double():
 def sync_recovery():
     from timing import RECOVERY_LIVE
     sync('恢复观察',RECOVERY_LIVE)
+
+
+def sync_both():
+    from timing import BOTH_LIVE
+    sync('双重恢复',BOTH_LIVE)
 
 
 if __name__=='__main__':sync()

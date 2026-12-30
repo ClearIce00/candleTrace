@@ -1,7 +1,7 @@
 """加仓时序、模拟账户分离和全年历史归档核验。"""
 from pathlib import Path
 import json,gzip,sys
-from timing import PLANS,LIVE,OBSERVE,RECOVERY_LIVE
+from timing import PLANS,LIVE,OBSERVE,RECOVERY_LIVE,BOTH_LIVE
 from backtest import TIMES,simulate
 from cap_run import Rows
 from core_live import start,advance,ACCOUNTS
@@ -58,6 +58,32 @@ for mode,cap in [('Swap',3),('Reserve',2),('Queue',3),('Open5',3)]:
     assert fills[0][2]==('0945' if mode=='Open5' else '0940')
     if cap==3:assert len(cfg['misses'])==1 and cfg['misses'][0][1]=='3'
 
+# 四股同时触发，信号柱放量者优先，同分按原顺序；成交柱后放量不能改变排名。
+from copy import deepcopy
+def ranked(index):
+    book=deepcopy(tape)
+    book['3']=deepcopy(book['3'])
+    for j in (4,5):book['3'][index][j]*=2
+    fills=Rows()
+    simulate('S78',[('甲',picks,''),('乙',[],'')],[],fills,Rows(),markets={'乙':book},
+             config=dict(PLANS['S78']['EntryPFlow'],three_only=True))
+    return [f[3] for f in fills[:3]]
+assert ranked(0)==['3','0','1'] and ranked(1)==['0','1','2']
+single=start(item,BOTH_LIVE)
+for run,wide_days,expected in [(0,False,15),(2,False,24),(0,True,24),(2,True,30)]:
+    seed=dict(item,breadth=[.61,.61] if wide_days else [.55,.55])
+    account=deepcopy(single)
+    args=(account,seed,dict(d='乙',prior='甲',count=5,actions={}),{code:seq[:5]},BOTH_LIVE)
+    first=advance(*args)
+    assert first==advance(*args)
+    # 用空仓检查点模拟回撤，确保恢复使用上日状态。
+    blank=start(dict(item,daily=['前',[],'']),BOTH_LIVE)
+    prior=advance(blank,dict(item,daily=['前',[],'']),dict(d='甲',prior='前',count=48,actions={}),{},BOTH_LIVE)
+    r=next(iter(prior['rows'].values()))
+    r['ledger'].update(highwater=1100000,updays=run)
+    test=advance(prior,*args[1:])
+    qty=next(iter(test['rows'].values()))['ledger']['held'][code]['qty']
+    assert abs(qty*seq[4][0]/10000-expected)<.2,(qty,expected)
 prev=start(item,RECOVERY_LIVE)
 args=(prev,item,dict(d='乙',prior='甲',count=5,actions={}),{code:seq[:5]},RECOVERY_LIVE)
 restored=advance(*args)
@@ -84,9 +110,21 @@ def read(key):
     return json.loads(gzip.decompress((Path(__file__).resolve().parents[1]/'docs/library'/(key+'.gz')).read_bytes()))
 
 catalog=read('catalog')
-x=read('life')['timing']
+life=read('life')
+x=life['timing']
+study=x['priority']
+assert len(study['tests'])==120 and len(study['comparison'])==8
+for k,n,g,a,h,b,c,l,w in study['comparison']:
+    diff=study['stats'][k]['profit']['net']-study['stats']['S78-EntryDouble']['profit']['net']
+    assert abs(diff-(b-a+c))<.02
+for name,data in study['stats'].items():
+    ids=life['accounts']['加仓研究/'+name]
+    p=data['profit']
+    assert len(data['half'])==6 and 0<=data['risk']<=100
+    assert p['top']==sorted(ids,key=lambda i:life['records'][i][8],reverse=True)[:50]
+    assert p['net']==round(sum(life['records'][i][8] for i in ids),2)
 rows=x['rows']
-assert len(rows)==70 and len(x['tests'])==204
+assert len(rows)==90 and len(x['tests'])==264
 for group in x['seats']['groups'].values():
     a=group['rows']
     assert group['signals']>=len(a)==len({(r[0],r[1]) for r in a})
@@ -108,4 +146,4 @@ for k,r in rows.items():
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('70个账户、204个滚动验证与全部加仓节点通过')
+print('90个账户、264个滚动验证与全部加仓节点通过')

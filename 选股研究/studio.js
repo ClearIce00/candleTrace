@@ -562,6 +562,7 @@ async function evening(box){
           '观察 '+r.c.toFixed(2)+' 附近缩量回踩，5 分钟收回分时均价再确认。连续两柱收在参考价下方放弃。'
         return `<article data-night="${r.k}"><button class="accent" data-chart="${r.k}"><b>${esc(r.name)}</b>　K线 ↗</button>　${esc(r.k)}　<span>${r.change>0?'+':''}${r.change}%</span>
         <p><strong>热度 ${r.score??'—'}</strong>　${d.rows.indexOf(r)<3?'模拟候选':'仅跟踪'}　${esc(paper?.watch[r.k]||'待下一交易日')}<br><small>题材 / 强度 / 资金 / 收盘 / 趋势 / 共振 / 广度<br>${r.factors?.join('　')||'评分缺失'}</small></p>
+        <p>龙头分 ${r.leader??'—'}　承接分 ${r.quality??'—'}　方向差 ${r.pressure??'—'}%</p>
         <p>收盘 ${r.c.toFixed(2)}　最高 ${r.h.toFixed(2)}　MA5 ${r.line.toFixed(2)}　${r.amt} 亿</p>
         <p>${esc(r.why)}</p><div>${r.kind}观察 · ${plan}</div>
         <p>${t?'次日最高 '+t.peak.toFixed(2)+'%　收盘 '+t.close.toFixed(2)+'%':d.result?'次日无有效报价':'等待次日收盘验证'}</p></article>`
@@ -583,6 +584,9 @@ async function evening(box){
       <div class="nightAccount"><b>晚选独立模拟 · 原序前三</b>　${paper?esc(paper.day)+'　已完成 '+paper.count+' 柱　净值 '+num(paper.nav/1000000,4)+'　现金 '+num(paper.cash,0)+'　持仓 '+esc(Object.keys(paper.book).join('、')||'空仓'):'初始资金 100 万 · 等待次日采样'}
       <p>全部候选跟踪，09:45 广度超过 55% 才启用。09:45、10:00 检查价量和形态，下一柱模拟买入。各 30% 上限，最多三只，下一交易日 09:45 后尝试退出。卡片的题材观察计划供人工复盘，账户执行规则见下方。</p>
       ${paper?nightOrders(paper.events):''}</div>
+      <details open><summary>早盘独立账户 · 预测前三与逐笔节点</summary>
+      ${grid('实验 预测顺序 净值 状态',Object.entries(d.experiments||{}).map(([m,{picks,state:s}])=>[m,picks.join(' / ')||'无数据',num((s.nav??1000000)/1000000,4),s.day?esc(Object.entries(s.watch).map(([k,v])=>k+' '+v).join(' · ')):'待开盘']))}
+      ${Object.entries(d.experiments||{}).map(([m,a])=>a.state.events?.length?'<div data-exp="'+m+'">'+m+nightOrders(a.state.events)+'</div>':'').join('')}</details>
       ${group('短线')}${group('ZD')}
       ${d.result?'<h3>次日复盘 · 池外强股</h3><p>'+esc((d.result.missed||[]).map(x=>x[1]+' '+x[0]+' +'+x[2]+'%').join('　')||'暂无记录')+'</p><p>沪深非 ST、成交至少 3 亿、收涨至少 5% 的池外前五，仅作漏选复查。</p>':''}
       <div id="nightResult"></div>
@@ -595,7 +599,8 @@ async function evening(box){
         const order=e.target.closest('[data-order]')
         if(order){
           const [day,k]=order.dataset.order.split('|')
-          return nightChart(k,day,paper.events)
+          const exp=order.closest('[data-exp]')
+          return nightChart(k,day,exp?d.experiments[exp.dataset.exp].state.events:paper.events)
         }
         const el=e.target.closest('[data-night]')
         if(el)nightChart(el.dataset.night,paper?.day||d.day,paper?.events||[])
@@ -624,7 +629,7 @@ function nightOrders(events){
 
 function nightResults(result){
   const box=$('nightResult')
-  const modes=Object.keys(result.models)
+  const modes=Object.keys(result.models).filter(k=>k!=='主力验证'||result.coverage?.main)
   const cell=x=>x[1]==null?'—':x[1]+'% / '+x[0]
   function metrics(k,r){
     return [k,...r.stats.map(cell),r.stats[1][2]+'%',r.ret+'%',r.dd+'%',r.sells,r.win==null?'—':r.win+'%']
@@ -632,10 +637,12 @@ function nightResults(result){
   const head='版本或年度 前1命中/样本 前3命中/样本 前5命中/样本 前3收盘均涨幅 净收益 最大回撤 卖出笔数 胜率'
   box.innerHTML=`<h3>历史检验　${result.begin} — ${result.end} · ${result.days} 日</h3>
     <p>次日最高涨幅 ≥ 5% 记为命中，要求 48 柱均有量。净收益为独立账户扣费后结果。缺标签或增量告警 ${result.gaps} 日，广度缺失 ${result.wideMissing} 日。历史题材由当日涨停原因代理。</p>
-    ${grid(head,modes.filter(k=>k!=='滚动').map(k=>metrics(k,result.models[k].total)))}
+    ${grid(head,modes.filter(k=>!k.endsWith('滚动')&&k!=='主力验证').map(k=>metrics(k,result.models[k].total)))}
     <h3>同期对照 · 2024 年起</h3>
-    ${grid(head,modes.map(k=>metrics(k,result.models[k].comparable)))}
-    <p>原序先 ZD 再短线，热度按总分排序，控偏离扣除高于 MA5 的偏离百分点。突破复核是事后探索，只验证 10:00 越过前 15 分钟高点的突破股，样本少，未参与滚动选型。所有版本历史净收益为负。</p>
+    ${grid(head,modes.filter(k=>k!=='主力验证').map(k=>metrics(k,result.models[k].comparable)))}
+    <p>早五、早十、早十五分别于 09:35 / 09:40 / 09:45 收柱确认，下一柱模拟。龙头、承接评分、方向流均以早十为基准。回踩确认要求第三柱放量收回均价。方向流为红绿柱成交额差占比，覆盖 ${result.coverage?.pressure} 个样本。主力净额覆盖 ${result.coverage?.main} 个可验证样本，缺报不参与。</p>
+    <p>早盘滚动 · ${Object.entries(result.early||{}).map(x=>x.join(' → ')).join('　')}</p>
+    <p>原序先 ZD 再短线，热度按总分排序，控偏离扣除高于 MA5 的偏离百分点。突破复核是事后探索，只验证 10:00 越过前 15 分钟高点的突破股，样本少，未参与滚动选型。历史表现不保证未来收益。</p>
     <p>滚动仅用前两年净收益减最大回撤选型，按年锁定，跨年持仓延续。 ${Object.entries(result.folds).map(x=>x.join(' → ')).join('　')}</p>
     <h3>年度与成交 <select id="nightMode">${modes.map(k=>'<option>'+k+'</option>').join('')}</select></h3><div id="nightLedger"></div>`
   const select=$('nightMode')
@@ -658,7 +665,7 @@ function nightResults(result){
 async function nightChart(k,d,orders){
   const el=document.createElement('dialog')
   el.className='nightDialog'
-  el.innerHTML='<button style="float:right">关闭 ×</button><h3>'+esc(k)+' · '+esc(d)+'　未复权</h3><div id="nightTools">读取行情…</div><div id="mQuote"></div><div id="mPlot"></div><div id="nightTech"></div><div hidden id="mNotes"></div><div id="nightMarks"></div>'
+  el.innerHTML='<button style="float:right">关闭 ×</button><h3>'+esc(k)+' · '+esc(d)+'　未复权</h3><div id="nightForecast"></div><div id="nightTools">读取行情…</div><div id="mQuote"></div><div id="mPlot"></div><div id="nightTech"></div><div hidden id="mNotes"></div><div id="nightMarks"></div>'
   document.body.append(el)
   el.onclose=()=>el.remove()
   el.querySelector('button').onclick=()=>el.close()
@@ -668,7 +675,14 @@ async function nightChart(k,d,orders){
     if(!el.open)return
     const events=orders.filter(r=>r[2]===k&&r[0]<=d)
     const marks=events.length?events:x.events
-    $('nightTools').innerHTML='<button>日 K</button> <button>5 分钟</button>　<span style="color:#ffbf61">MA5</span>　<span style="color:#60d7ed">MA10</span>　<span style="color:#d395ff">MA20</span>　点击柱查看指标'
+    const f=x.forecast,flow=x.flow
+    const source=flow?.source||'东方财富'
+    const src=/^https:\/\/(stock\.stockstar\.com|data\.eastmoney\.com)\/[a-zA-Z0-9/.]+$/.test(flow?.url)?'<a class="accent" target="_blank" rel="noopener" href="'+flow.url+'">'+esc(source)+' ↗</a>':esc(source)
+    $('nightForecast').innerHTML=f?`<b>下一交易日 · ${esc(f.outlook)}</b>　成交 ${num(f.vol/10000)} 万股　较前五日均量 ${f.ratio} 倍　全天均价 ${f.avg}
+      <br>${flow?'主力净'+(flow.main>=0?'流入':'流出')+' '+num(Math.abs(flow.main)/1e8)+' 亿 · 成交占比 '+flow.ratio+'%　'+src:'主力资金缺报 · 仅用量价研判'}
+      ${x.touched?' · 触板信号已剔除':''}<br>次日观察价 ${f.high.toFixed(2)}，5 分钟收过前高且站上当日均价，再等回踩守住。跌回前高下方取消，封板无成交不追。
+      <br><small>量价情景推演，未回测。B? 为当日首个放量回踩均价收回信号，仅供事后复盘。买 / 卖为模拟成交。</small>`:'尚无当日收盘数据，暂停次日研判'
+    $('nightTools').innerHTML='<button>日 K</button> <button>5 分钟</button> <button>当日分时</button>　<span style="color:#ffbf61">MA5</span>　<span style="color:#60d7ed">MA10</span>　<span style="color:#d395ff">MA20</span>　点击柱查看指标'
     function draw(minute){
       const bars=minute?x.minute:x.bars
       if(!bars.length){
@@ -690,6 +704,14 @@ async function nightChart(k,d,orders){
         const i=bars.findIndex(b=>b[0]===(minute?r[0]+' '+r[1]:r[0]))
         if(i>=0)lines.push('<text x="'+(px(i)-7)+'" y="'+(r[3]==='买'?224:19)+'" fill="'+(r[3]==='买'?'#ff7185':'#40dcad')+'">'+r[3]+'</text>')
       }
+      if(f&&f.high*100>=low-.01&&f.high*100<=high+.01){
+        const y=py(f.high*100)
+        lines.push(`<path d="M60 ${y}H1170" stroke="#ffbf61" stroke-dasharray="5 5"/><text x="66" y="${y+15}" fill="#ffbf61">次日观察 ${f.high.toFixed(2)}</text>`)
+      }
+      for(const [t,price] of x.tips){
+        const i=bars.findIndex(b=>b[0]===(minute?d+' '+t:d))
+        if(i>=0)lines.push(`<g fill="#60d7ed"><title>${t} 回踩均价收回，成交量高于前三柱均量</title><circle cx="${px(i)}" cy="${py(price*100)}" r="5"/><text x="${px(i)-18}" y="${py(price*100)+17}">B?</text></g>`)
+      }
       svg.insertAdjacentHTML('beforeend',lines.join(''))
       function tech(i){
         const a=c.slice(Math.max(0,i-19),i+1),mid=avg(a),sd=Math.sqrt(avg(a.map(v=>(v-mid)**2)))
@@ -704,7 +726,48 @@ async function nightChart(k,d,orders){
       tech(c.length-1)
     }
     $('nightMarks').textContent=marks.slice(-6).map(r=>r[0]+' '+r[1]+' '+r[3]+' '+r[4]+' × '+r[5]+' · '+r[6]).join('　')
-    $('nightTools').querySelectorAll('button').forEach((b,j)=>b.onclick=()=>draw(j===1))
-    draw(!x.bars.length&&x.minute.length)
+    const views=$('nightTools').querySelectorAll('button')
+    views.forEach((b,j)=>b.onclick=()=>{
+      views.forEach(v=>v.classList.toggle('active',v===b))
+      if(j===2)nightLine(x,d,marks)
+      else draw(j===1)
+    })
+    views[x.line.length&&!orders.some(r=>r[2]===k)?2:0].click()
   }catch(e){if(el.open)$('nightTools').textContent='缺少本地行情或读取失败 · '+e.message}
+}
+
+
+function nightLine(x,d,marks){
+  const a=x.line,plot=$('mPlot')
+  if(!a.length){plot.textContent='分时数据不足';$('mQuote').textContent=$('nightTech').textContent='';return}
+  const prices=a.flatMap(b=>[b[1],b[2]])
+  const lo=Math.min(...prices),hi=Math.max(...prices),maxV=Math.max(1,...a.map(b=>b[3]))
+  const axis=t=>Number(t.slice(0,2))*60+Number(t.slice(2))-570-(t>='1300'?90:0)
+  const px=t=>65+axis(t)*4.5,py=v=>240-210*(v-lo)/(hi-lo||1)
+  const s=['<svg viewBox="0 0 1200 370" width="100%" fill="#a7bfd3" font-size="15">']
+  for(let i=0;i<=4;i++){
+    const y=30+52.5*i
+    s.push(`<path d="M65 ${y}H1145" stroke="#294058"/><text x="4" y="${y+4}">${(hi-i*(hi-lo)/4).toFixed(2)}</text>`)
+  }
+  for(const [j,t] of ['09:30','10:30','11:30 / 13:00','14:00','15:00'].entries()){
+    const u=65+j*270
+    s.push(`<path d="M${u} 30V334" stroke="#294058"/><text text-anchor="middle" x="${u}" y="358">${t}</text>`)
+  }
+  for(const j of [1,2])s.push(`<polyline fill="none" stroke="${j===1?'#60d7ed':'#ffbf61'}" stroke-width="2.5" points="${a.map(b=>px(b[0])+','+py(b[j])).join(' ')}"/>`)
+  a.forEach(([t,p,,v],i)=>s.push(`<path d="M${px(t)} 334v-${76*v/maxV}" stroke-width="${x.detail?3:12}" stroke="${p>=(a[i-1]?.[1]??p)?'#ff7185':'#40dcad'}"/>`))
+  for(const [t,p,label] of [...x.tips.map(b=>[...b,'B?']),...marks.filter(b=>b[0]===d).map(b=>[b[1],b[4],b[3]])]){
+    const y=Math.max(25,Math.min(240,py(p)))
+    s.push(`<circle cx="${px(t)}" cy="${y}" r="5" fill="#fff"/><text x="${px(t)-10}" y="${y-9}" fill="#fff">${label}</text>`)
+  }
+  plot.innerHTML=s.join('')+'<path id="nightCursor" stroke="#acbbcd" stroke-dasharray="4 4"/></svg>'
+  function point(b){
+    $('nightCursor').setAttribute('d','M'+px(b[0])+' 18V334')
+    $('mQuote').textContent=b[0].slice(0,2)+':'+b[0].slice(2)+'　现价 '+num(b[1])+'　均价 '+num(b[2])+'　该时段成交 '+num(b[3]/10000)+' 万股'
+  }
+  plot.onclick=e=>{
+    const r=plot.firstChild.getBoundingClientRect(),u=1200*(e.clientX-r.left)/r.width
+    point(a.reduce((b,c)=>Math.abs(px(c[0])-u)<Math.abs(px(b[0])-u)?c:b))
+  }
+  point(a.at(-1))
+  $('nightTech').textContent=(x.detail?'腾讯逐分钟 · 首笔含集合竞价':'五分钟采样 · 非逐分钟')+'　蓝线 价格　黄线 累计成交均价　下方 成交量　'+(x.tips.length?'B? '+x.tips[0][0]+' · '+x.tips[0][1]+' 元':'无回踩确认点')
 }

@@ -123,3 +123,7 @@ dialog::backdrop{background:#030914bf}dialog .scroll{max-height:55vh;overflow:au
 .nightDialog::backdrop{background:#020a17bb}
 .nightAccount,#nightTech{padding:14px;background:#15313c;border-radius:10px;margin:12px 0}
 #nightLedger .scroll{max-height:360px}
+
+#nightForecast{background:#162f40;border-radius:10px;padding:10px 15px;margin:10px 0}
+#nightForecast b{color:var(--accent)}
+#nightTools button.active{color:#071921;background:var(--accent)}

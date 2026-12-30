@@ -111,11 +111,12 @@ def sync():
     if not days:return
     d=days[-1]
     pending=len(days)>1 and path(BOOK,days[-2]).exists() and not path(BOOK+'验证',days[-2]).exists()
-    if path(BOOK,d).exists() and not pending:return
     if not path('模拟','收盘'+d).exists() or get('行情'+d,{}).get('count')!=48:return
     if not path(BOOK,d).exists():write(BOOK,d,build(d))
     if pending:
         write(BOOK+'验证',days[-2],score(load(BOOK,days[-2]),d))
+    from night_flow import schedule
+    schedule(d,load(BOOK,d)['rows'])
 
 
 def reports():
@@ -129,6 +130,16 @@ def reports():
             if i+1<len(days) and path(ACCOUNT,days[i+1]).exists():
                 item['paper']=load(ACCOUNT,days[i+1])
             if path(BOOK+'验证',d).exists():item['result']=load(BOOK+'验证',d)
+            from night_open import OPEN
+            from night_trade import ordered
+            if path('晚选因子',d).exists():
+                item['rows']=load('晚选因子',d)['rows']
+            item['experiments']={}
+            for m in OPEN:
+                state={}
+                if i+1<len(days) and path(ACCOUNT+m,days[i+1]).exists():
+                    state=load(ACCOUNT+m,days[i+1])
+                item['experiments'][m]=dict(picks=[r['k'] for r in ordered(item['rows'],m)[:3]],state=state)
             out.append(item)
             if len(out)==31:break
     return out
@@ -179,4 +190,8 @@ def chart(k,d):
                     [str(file),k,d]).fetchall():
                     minute.append([d+' '+t,*[round(x*100) for x in (o,h,l,c)],a,v])
             finally:db.close()
-    return dict(bars=[data[t] for t in sorted(data)[-120:]],minute=minute,events=events)
+    from night_flow import GROUP,study
+    extra=load(GROUP,d+k) if path(GROUP,d+k).exists() else {}
+    bars=[data[t] for t in sorted(data)[-120:]]
+    limit=get('行情'+d,{}).get('refs',{}).get(k,[None,None])[1]
+    return dict(bars=bars,minute=minute,events=events,**study(bars,minute,extra,d,limit))

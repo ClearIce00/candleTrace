@@ -7,7 +7,8 @@ from snapshot import ROOT,HERE
 from windows_run import windows,FIRST,LAST
 import duckdb,json
 
-MODES=['原序','热度','控偏离','突破复核']
+from night_open import OPEN,history
+MODES=['原序','热度','控偏离','突破复核']+OPEN
 
 
 def breadth(root,year,end):
@@ -84,24 +85,50 @@ def metrics(log):
                 missing=sum(row['missing'] for row in log),days=len(log))
 
 
+def recover(day,k,p):
+    d=day['day']
+    if d>'2026-12-25':
+        day['bars'].update(live_day(get('行情'+d),{k})['bars'])
+        return
+    file=(ROOT if d<='2026-12-18' else ROOT/'新增')/f'5min_clean/year={d[:4]}/part-0.parquet'
+    db=duckdb.connect(config={'threads':2})
+    try:
+        rows=db.execute("""select strftime(datetime,'%H%M'),open,high,low,close,volume,amount
+            from read_parquet(?) where stock_code=? and date::date=? order by datetime""",[str(file),k,d]).fetchall()
+    finally:db.close()
+    if not rows:return
+    from backtest import TIMES
+    div,scale=day['actions'].get(k,(0,1))
+    ref=round((p['last']-div)/scale+1e-9,2)
+    pct=20 if k.startswith(('30','68')) else 10
+    limits=[(round(ref*100)*(100+x)+50)//100/100 for x in (pct,-pct)]
+    seq={t:[v or 0 for v in vals] for t,*vals in rows}
+    day['bars'][k]=[[ref,*limits],[seq.get(t,[0]*6) for t in TIMES]]
+
+
 def run(days):
-    accounts={m:account() for m in MODES+['滚动']}
+    history(days)
+    accounts={m:account() for m in MODES+['滚动','早盘滚动']}
     logs={m:[] for m in accounts}
     folds={}
+    early={}
     audit={m:dict(hits=0,open=0,early=0,fade=0,bought=0) for m in accounts}
     for j,(prior,day) in enumerate(zip(days,days[1:]),1):
         year=int(day['day'][:4])
         if year>=2024 and year not in folds:
             train={m:metrics([r for r in logs[m] if year-2<=int(r['d'][:4])<year]) for m in MODES[:3]}
             folds[year]=max(train,key=lambda m:train[m]['ret']-train[m]['dd'])
+            candidates={m:metrics([r for r in logs[m] if year-2<=int(r['d'][:4])<year]) for m in OPEN[:-1]}
+            early[year]=max(candidates,key=lambda m:candidates[m]['ret']-candidates[m]['dd'])
         observed=labels(day)
         for key,state in accounts.items():
-            if key=='滚动' and year<2024:continue
-            mode=folds[year] if key=='滚动' else key
+            if key.endswith('滚动') and year<2024:continue
+            mode=folds[year] if key=='滚动' else early[year] if key=='早盘滚动' else key
             start=state['nav']
             miss=sum(k not in day['bars'] for k in state['book'])
-            if any(p['entry']<days[max(0,j-5)]['day'] for p in state['book'].values()):
-                raise ValueError('持仓超出分钟缓存，需扩展回放')
+            for k,p in state['book'].items():
+                if k not in day['bars'] and p['entry']<days[max(0,j-5)]['day']:
+                    recover(day,k,p)
             advance(state,prior,day,mode)
             picks=ordered(prior['rows'],mode)[:5]
             test=[observed.get(x['k']) for x in picks]
@@ -117,7 +144,7 @@ def run(days):
                 stat['bought']+=int(any(e[2]==k and e[3]=='买' for e in state['events']))
             logs[key].append(dict(d=day['day'],start=start,nav=state['nav'],events=state['events'],test=test,missing=miss))
     result=dict(begin=days[0]['day'],end=days[-1]['day'],days=len(days),gaps=sum(r['gap'] for r in days),
-                wideMissing=sum(r['wide'] is None for r in days),empty=sum(not r['rows'] for r in days),folds=folds,models={})
+                wideMissing=sum(r['wide'] is None for r in days),empty=sum(not r['rows'] for r in days),folds=folds,early=early,coverage={k:sum(x.get(k) is not None for r in days[:-1] for x in r['rows']) for k in ('main','pressure','quality','leader')},models={})
     for key,log in logs.items():
         annual={y:metrics([r for r in log if r['d'].startswith(y)]) for y in sorted({r['d'][:4] for r in log})}
         result['models'][key]=dict(total=metrics(log),annual=annual,audit=audit[key],

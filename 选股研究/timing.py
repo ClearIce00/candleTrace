@@ -115,6 +115,17 @@ FACTOR={
 for label,fields,title in [('Proof','0','仅证据多'),('Near','1','仅贴近20日线'),('Money','2','仅20日均额大'),
                            ('NoProof','12','去证据'),('NoNear','02','去均线距离'),('NoMoney','01','去成交额'),('Tie','tie','仅完整同分随机')]:
     FACTOR[label+'92']=('EntryDouble',dict(rank_fields=fields),'S7排序'+title+'，保留S8顺序。')
+MA93={}
+for key,rule,title in [('Band','near','乖离绝对值不超过2%'),('Above','above','收盘不低于20日线'),
+                       ('Below','below','收盘低于20日线'),('Slope','slope','20日线五日升幅至少1%'),
+                       ('Short','short','5日线高于20日线'),('Dry','dry','成交额低于20日均额')]:
+    MA93[key+'93']=('EntryPSize33',dict(ma93=rule),'S7前一交易日'+title+'。')
+MA93['Ten93']=('EntryPSize33',dict(rank_fields='7'),'S7按前收距离10日线的绝对偏离升序。')
+for key,rule,title in [('Retry','30','首买满30分钟'),('PM','pm','早盘首买后午后首柱'),('Break','next','次日突破首买日最高价')]:
+    MA93[key+'93']=('EntryPSize33',dict(retry93=rule),'S7未加仓时在'+title+'再确认，高于均价与成本，最多加仓一次。')
+for key,rule,title in [('Run','run','连续三柱跑赢上涨行业且高于均价'),('High','high','收盘接近日高且领先上涨行业至少3个百分点')]:
+    MA93[key+'93']=('EntryPSize33',dict(run93=rule),'S7达到止盈且'+title+'时续持，跌破均价或转弱退出，保留其他风控。')
+PRIORITY.update(MA93)
 PRIORITY.update(AUDIT)
 PRIORITY.update(FACTOR)
 for name,(parent,delta,desc) in PRIORITY.items():
@@ -161,7 +172,7 @@ def compare(paths,dates):
             raise ValueError('日期或仓位异常 '+k)
         m=metrics(c,f)
         returns=sorted((r[2]/(c[i-1][2] if i else CASH) for i,r in enumerate(c)),reverse=True)
-        rows[k]=dict(metrics=m,base=base,adds=sum(t[9]=='趋势加仓' for t in f),
+        rows[k]=dict(metrics=m,base=base,adds=sum(t[9] in ('趋势加仓','二次确认加仓') for t in f),
                      repair=sum(t[9]=='趋势修复重买' for t in f),
                      fade=sum(t[9] in ('盈利趋势衰减','尾盘盈利衰减') for t in f),
                      stress=round(100*(prod(returns[5:])-1),3),

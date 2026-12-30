@@ -157,6 +157,10 @@ def select(history, breadth=None, audit=None, ranks=None):
             gap = round(100 * (c / ma - 1), 8)
             if audit is not None:x.update(ma=ma,old=old,liquidity=liquidity,gap=gap)
             if x["evidence"] and ma > old and gap >= -5 and liquidity >= 2e8:
+                if ranks is not None:
+                    ranks[code]=(-len(x["evidence"]),abs(gap),-liquidity,gap,100*(ma/old-1),
+                                 100*(fmean(r["c"] for r in days[-5:])/ma-1),x["a"]/liquidity,
+                                 abs(c/fmean(r["c"] for r in days[-10:])-1))
                 pools["S7"].append(((-len(x["evidence"]), abs(gap), -liquidity), code,
                                     f"距20日线{gap:.2f}% " + " ".join(x["evidence"])))
         for lag in range(1, min(6, n)):
@@ -227,7 +231,6 @@ def select(history, breadth=None, audit=None, ranks=None):
     result = [("S1原池", i, k, "仅按首板筛选") for i, k in enumerate(sorted(first_all), 1)]
     for s, items in pools.items():
         for rank, (order, code, msg) in enumerate(sorted(items), 1):
-            if ranks is not None and s=='S7':ranks[code]=order
             result.append((s, rank, code, msg))
             labels[code].append(s)
             family = "产业事件" if s in ("S7", "S8") else (

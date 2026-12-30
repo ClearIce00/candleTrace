@@ -404,11 +404,11 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
   const options=xs=>xs.map(x=>'<option>'+x+'</option>').join('')
   const audit=priority?.audit
   const focus=new Set(['S78-EntryDouble','S78-EntrySeatBoth30','S78-EntryPBreadth66','S78-EntryPSize33',...(audit?.experiments||[])])
-  host.innerHTML='<small>P0.9.2　/　排序因子与大盈利交易</small><h3>加仓时间、预算与退出</h3>'+
-    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出','持仓机会成本','同柱排序与交叉验证',...(audit?['承接与利润保护','随机顺序100组',...(audit.factors?['因子拆解与盈利审计']:[])]:[])])+'</select>'+
+  host.innerHTML='<small>P0.9.3　/　均线入场、二次确认与续持</small><h3>加仓时间、预算与退出</h3>'+
+    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出','持仓机会成本','同柱排序与交叉验证',...(audit?['承接与利润保护','随机顺序100组',...(audit.factors?['因子拆解与盈利审计',...(audit.ma?['均线与失败交易']:[])]:[])]:[])])+'</select>'+
     '<select id="timingYear">'+options(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></div>'+
     '<p>仓位恢复与同档 Reduce 对比，入场过滤和低开等待与 EntryDouble 对比。切换期间查看收益、回撤和资金利用率。点击账户进入规则与 K 线。差值为相对对照列的百分点，负回撤差表示回撤减小。</p>'+
-    '<div id="winnerAudit"></div><div id="orderAudit"></div><div id="seatAudit"></div><div id="timingTable"></div><div id="profitStudy"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
+    '<div id="maAudit"></div><div id="winnerAudit"></div><div id="orderAudit"></div><div id="seatAudit"></div><div id="timingTable"></div><div id="profitStudy"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
     '<p>按平仓年统计。前两列涨跌相对首次买价，后两列涨跌相对实际卖价，均按交易等权平均。仅取价格齐全的次日首柱平仓，不能据此认定前日曾受阻。卖后涨幅未扣二次撮合成本，不能视作延迟退出收益。</p><div id="gapStudy"></div></details><h3>加仓时间敏感性 · 全期</h3>'+
     grid('确认时间 早退收益 回撤% 利用率% Entry收益 回撤% 利用率%',[10,15,20,30].map(n=>[n+' 分钟',...cohorts.flatMap(p=>{
       const m=rows[p+'Add'+n].metrics['全期']
@@ -453,8 +453,9 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
     $('profitStudy').hidden=group.selectedIndex<6
     $('orderAudit').hidden=group.selectedIndex<7
     $('winnerAudit').hidden=group.selectedIndex!==9
+    $('maAudit').hidden=group.selectedIndex!==10
     const random=k=>k.startsWith('S78-EntryPRand')
-    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===9?(['S78-EntryDouble','S78-EntryPSize33','S78-EntryPSizeWide'].includes(k)||audit.factors.includes(k)):group.selectedIndex===8?random(k):group.selectedIndex===7?focus.has(k):group.selectedIndex===6?!!priority?.stats[k]&&!random(k)&&!audit?.experiments.includes(k)&&!audit?.factors?.includes(k):group.selectedIndex===5?(k.startsWith('S78-EntrySeat')||['S78-EntryDouble','S78-EntryNextHold','S78-EntryNextRebound25','S78-EntryNextRebound30'].includes(k)):group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
+    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===10?(k==='S78-EntryPSize33'||audit.ma.includes(k)):group.selectedIndex===9?(['S78-EntryDouble','S78-EntryPSize33','S78-EntryPSizeWide'].includes(k)||audit.factors.includes(k)):group.selectedIndex===8?random(k):group.selectedIndex===7?focus.has(k):group.selectedIndex===6?!!priority?.stats[k]&&!random(k)&&!audit?.experiments.includes(k)&&!audit?.factors?.includes(k)&&!audit?.ma?.includes(k):group.selectedIndex===5?(k.startsWith('S78-EntrySeat')||['S78-EntryDouble','S78-EntryNextHold','S78-EntryNextRebound25','S78-EntryNextRebound30'].includes(k)):group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
     const period=k=>accounts['加仓研究/'+k].map(i=>records[i]).filter(r=>
       year.value==='全期'||(year.value==='2024起'?r[3]>='2024':r[3].startsWith(year.value)))
     const loss=a=>a.length?pct(100*a.filter(r=>r[8]<0).length/a.length):'—'
@@ -477,7 +478,30 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
     }))
   }
   if(audit){
-    group.selectedIndex=audit.factors?9:7
+    group.selectedIndex=audit.ma?10:audit.factors?9:7
+    if(audit.ma){
+      const root=$('maAudit'),fmt=v=>v==null?'—':num(v)
+      const sample=audit.cohort.filter(([i])=>records[i][8]<0||records[i][9]>=10)
+      root.innerHTML='<h3>入场与失败交易 · PSize33 全期</h3><p>按净盈亏和10%净收益分组。前四项为选股日 S7 指标，缺失不计。斜率是20日线五日变化，短线为5日线相对20日线偏离，额比为成交额与20日均额之比。其余列是事后表现。最后两行仅拆分大盈利交易。表内为中位数。</p>'+
+        grid('分组 笔数 乖离% 斜率% 短线% 额比 5分钟% 15分钟% 30分钟% 当日% 最大浮亏% 持有日 卖后10日%',audit.groups93.map(([g,n,...v])=>[g,n,...v.map(fmt)]))+
+        '<details><summary>前收相对20日线 · 按首买年看 S7 盈亏来源</summary><p>左闭右开，未纳入缺失均线的记录。净额包含加仓、费用和分红。</p>'+
+        grid('首买年 乖离区间 笔数 亏损 大盈利 净额元',audit.bands93.map(([y,b,n,l,w,v])=>[y,b,n,l,w,num(v)]))+'</details>'+
+        '<details><summary>逐笔失败与大盈利交易 · 点击股票查看节点</summary>'+grid('股票 首买 路线 乖离% 斜率% 短线% 额比 15分钟% 当日% 退出原因 净额元 收益% 卖后10日%',sample.map(([i,...v])=>{
+          const r=records[i]
+          return ['<button data-ma="'+i+'">'+esc(r[0])+'</button>',r[1],r[5],...v.map(fmt),fmt(r[20]),fmt(r[22]),esc(r[6]),num(r[8]),fmt(r[9]),fmt(r[30])]
+        }))+'</details><details><summary>二次加仓与卖后上涨交易对照</summary><p>按股票、首买日与时间匹配。卖后上涨组仅指原版大盈利且卖后十日收盘高于卖价。净额变化含资金路径差异。</p>'+
+        grid('版本 加仓笔数 已平仓 亏损 完整交易净额元 匹配笔数 匹配净额变化元',audit.retry93.map(([k,n,d,l,v,m,a])=>[link(k),n,d,l,num(v),m,num(a)]))+
+        '<p>上表匹配所有发生二次加仓的平仓交易。下表单独检查原版卖后上涨组。</p>'+
+        grid('版本 二次加仓 共同交易 保留原大盈利首买 其中卖后上涨 净额变化元 退出时间改变',audit.paired93.map(([k,n,c,w,r,v,d])=>[link(k),n,c,w,r,num(v),d]))+'</details>'+
+        '<details><summary>2018 年起 · 独立日线验证</summary><p>每五个交易日取样，按不同均线距离选前三只，比较次日开盘至第五日收盘的等权平均涨跌。仅统计三组数据齐全的窗口，不计费用、成交限制与盘中信号，不能当作账户收益。</p>'+
+        (audit.daily93.length?grid('年度 有效期 候选池% 10日线% 20日线% 30日线% 20日线胜池期数',audit.daily93):'复权因子缺失')+
+        '<p>早期分钟源抽检 · 集合竞价并入首柱，四价要求误差小于半分，成交量误差不超过千分之一。存在高低价偏差，未用于撮合。</p>'+
+        (audit.minute93.length?grid('代码 年份 日线数 48柱完整 四价吻合 成交量吻合',audit.minute93):'分钟样本缺失')+'</details>'
+      root.onclick=e=>{
+        const r=records[e.target.dataset.ma]
+        if(r)openSeat([r[1],r[0],r[2]],'S78-EntryPSize33')
+      }
+    }
     if(audit.winners){
       const root=$('winnerAudit'),w=audit.winners
       const value=v=>v==null?'—':pct(v)

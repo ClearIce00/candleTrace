@@ -307,6 +307,76 @@ def winner_audit(accounts,records,books,dates,ix,divs,bars,daily):
     return result
 
 
+def compare93(audit,dates,ix,accounts,records,paths):
+    from timing import DEST
+    from daily93 import daily_check,minute_check
+    from statistics import median
+    ranks={}
+    for day in TAGS:
+        if day<=dates[-1]:
+            for d,p in read(day,DEST)['S78-EntryPSize33']['ma93'].items():
+                ranks.setdefault(d,p)
+    name='加仓研究/S78-EntryPSize33'
+    cohort=[]
+    for i in accounts[name]:
+        r=records[i]
+        prev=dates[ix[r[1]]-1] if ix[r[1]] else max(d for d in ranks if d<r[1])
+        ma=ranks.get(prev,{}).get(r[0]) if r[5]=='S7' else None
+        cohort.append([i,*(ma or [None]*4)])
+    def group(row):
+        r=records[row[0]]
+        return '亏损' if r[8]<0 else '大盈利' if r[9]>=10 else '其他'
+    groups=[]
+    for label in ('亏损','大盈利','其他','卖后十日上涨','卖后十日未涨'):
+        sample=[]
+        for row in cohort:
+            r=records[row[0]]
+            if group(row)==label or (label.startswith('卖后') and group(row)=='大盈利' and r[30]!=None and (r[30]>0)==label.endswith('上涨')):
+                sample.append([*row[1:],*[r[j] for j in (19,20,21,22,11,33,30)]])
+        groups.append([label,len(sample),*[round(median(vals),4) if (vals:=[v for v in col if v!=None]) else None for col in zip(*sample)]])
+    def closed(k):
+        return {tuple(records[i][:3]):records[i] for i in accounts[k]}
+    base=closed(name)
+    paired=[]
+    retry=[]
+    for key in audit['ma']:
+        k='加仓研究/'+key
+        alt=closed(k)
+        common=base.keys()&alt.keys()
+        added={(f[3],f[1],f[2]) for f in paths[k][1] if f[9]=='二次确认加仓'}
+        if added:
+            # 以上次首买为索引，避免将同一股票不同轮次的加仓混在一起。
+            first={}
+            chosen=set()
+            for f in paths[k][1]:
+                code=f[3]
+                if f[4]=='买' and f[9]=='首次确认':first[code]=(code,f[1],f[2])
+                if (code,f[1],f[2]) in added:chosen.add(first[code])
+            done=chosen&alt.keys()
+            matched=done&common
+            retry.append([key,len(added),len(done),sum(alt[j][8]<0 for j in done),
+                          round(sum(alt[j][8] for j in done),2),len(matched),
+                          round(sum(alt[j][8]-base[j][8] for j in matched),2)])
+        ran=[j for j in common if base[j][9]>=10 and base[j][30]!=None and base[j][30]>0]
+        paired.append([key,sum(f[9]=='二次确认加仓' for f in paths[k][1]),len(common),
+                       sum(base[j][9]>=10 for j in common),len(ran),
+                       round(sum(alt[j][8]-base[j][8] for j in ran),2),sum(alt[j][3:5]!=base[j][3:5] for j in ran)])
+    bands=[]
+    for year in ['全期',*sorted({records[v[0]][1][:4] for v in cohort})]:
+        for low,high in [(-5,-2),(-2,0),(0,2),(2,float('inf'))]:
+            sample=[records[i] for i,g,*_ in cohort if g is not None and low<=g<high and
+                    (year=='全期' or records[i][1].startswith(year))]
+            bands.append([year,f'{low}至{high}%' if high<100 else '2%以上',len(sample),
+                          sum(r[8]<0 for r in sample),sum(r[9]>=10 for r in sample),
+                          round(sum(r[8] for r in sample),2)])
+    audit.update(retry93=retry,bands93=bands,cohort=cohort,groups93=groups,paired93=paired,daily93=[],minute93=[])
+    try:
+        audit['daily93']=daily_check()
+        audit['minute93']=minute_check()
+    except (OSError,ValueError) as exc:
+        print('早期扩展文件暂不可用',exc)
+
+
 def build(end=END):
     misses=defaultdict(list)
     dates,divs,books,trials,paths,nodes=dataset(end,misses)
@@ -330,6 +400,7 @@ def build(end=END):
             from priority_report import build as priority
             extra['timing']['priority']=priority(paths,accounts,records,extra['timing']['rows'])
             extra['timing']['priority']['audit']['winners']=winner_audit(accounts,records,books,dates,ix,divs,bars,daily)
+            compare93(extra['timing']['priority']['audit'],dates,ix,accounts,records,paths)
         if misses:
             extra['timing']['seats']=seat_audit(misses,dates,ix,divs,bars,daily,paths,books)
     catalog.build(bars,end)

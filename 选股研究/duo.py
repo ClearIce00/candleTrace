@@ -24,11 +24,17 @@ def rerank(day,pool,ranks,fields):
     items=[r for r in pool if r[0]=='S7']
     if fields=='tie':
         Random('92/'+str(day)).shuffle(items)
-        items.sort(key=lambda r:ranks[r[2]])
+        items.sort(key=lambda r:ranks[r[2]][:3])
     else:
         items.sort(key=lambda r:(tuple(ranks[r[2]][int(i)] for i in fields),r[2]))
     it=iter(items)
     return [next(it) if r[0]=='S7' else r for r in pool]
+
+
+def ma_pass(key,rule):
+    gap,slope,short,flow=key[3:7]
+    return {'near':abs(gap)<=2,'above':gap>=0,'below':gap<0,'slope':slope>=1,
+            'short':short>0,'dry':flow<1}[rule]
 
 
 def part(a,b,prior,data=None,*,plans=None,folder=OUT):
@@ -68,6 +74,8 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
             if options.get('audit_seats'):cfg['misses']=[]
             if options.get('breadth_cap'):
                 cfg['breadth_cap']=breadth
+            if options.get('ma93') and b<EXTRA_DAY:
+                seq=[(d,[r for r in p if r[0]!='S7' or ma_pass(ranks[d][r[2]],options['ma93'])],state) for d,p,state in days]
             if options.get('rank_fields') and b<EXTRA_DAY:
                 seq=[(d,rerank(d,p,ranks[d],options['rank_fields']),state) for d,p,state in days]
             if prior:
@@ -82,6 +90,8 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
                 if not bar[2]<=price<=bar[1]:raise ValueError('成交越界')
                 f.append(round((price-bar[0])*(1 if side=='买' else -1)*qty,6))
             result[key]=dict(ledger=ledger,curve=curve,fills=fills,next=seq[-1])
+            if label=='EntryPSize33' and ranks is not None and b<EXTRA_DAY:
+                result[key]['ma93']={d:{r[2]:ranks[d][r[2]][3:7] for r in p if r[0]=='S7'} for d,p,_ in days}
             if 'misses' in cfg:result[key]['misses']=cfg['misses']
             print(b,key,stats,flush=True)
     folder.mkdir(exist_ok=True)

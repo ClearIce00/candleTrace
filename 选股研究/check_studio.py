@@ -23,7 +23,7 @@ def load(name):
 
 
 rows=load('catalog')
-assert len(rows)==395
+assert len(rows)==407
 count=0
 for y in range(2022,2027):
     bars=load(str(y))

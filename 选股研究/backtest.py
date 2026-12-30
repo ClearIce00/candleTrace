@@ -188,6 +188,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 pos["qty"]=round(pos["qty"]*ratio)
                 for field in ("price","peak","ref","anchor","mark"):
                     pos[field]=(pos[field]-dividend)/ratio
+                if 'high93' in pos:pos['high93']=(pos['high93']-dividend)/ratio
                 if 'stop92' in pos:pos['stop92']=(pos['stop92']-dividend)/ratio
                 if 'tr92' in pos:pos['tr92']=[v/ratio for v in pos['tr92']]
                 if 'ranges' in pos:
@@ -298,7 +299,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         risk=min(risk,config["risk_limit"])
                     used = exposure()
                     budget = min(last*cap/100,last*risk/stop,last*total/100-used,cash-5)
-                    if why=="趋势加仓":
+                    if why in ("趋势加仓","二次确认加仓"):
                         if k not in held or price<=held[k]["price"]:
                             record("受阻", k, "加仓开盘价未超过成本")
                             del order[k]
@@ -329,7 +330,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                     if config.get("repair") and why!="趋势加仓":
                         repair.pop(k,None)
                         held[k]["retry"]=why=="趋势修复重买"
-                    if why!="趋势加仓" and (config.get("confirm15") or config.get("add15")):
+                    if why not in ("趋势加仓","二次确认加仓") and (config.get("confirm15") or config.get("add15")):
                         held[k]["entry_bar"]=i
                 else:
                     if held[k]["locked"]==d:
@@ -367,6 +368,16 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 x=held[k]
                 avg=amt[k]/vol[k]
                 why=reason(x,bar,avg,i,phase,rules)
+                if config.get("run93") and x["s"]=="S7" and (why=="止盈" or x.get("run93")):
+                    if config["run93"]=="run":
+                        strong=i>=2 and all(r[4]>0 and 100*(r[3]/r[6]-1)>r[11]>0 for r in market[k][i-2:i+1])
+                    else:
+                        strong=bar[3]>=.99*max(r[1] for r in market[k][:i+1]) and 100*(bar[3]/bar[6]-1)>=bar[11]+3>3
+                    if why in ("","止盈"):
+                        if strong and bar[3]>=avg:
+                            x["run93"]=True
+                            why=""
+                        elif x.get("run93"):why="龙头续持转弱"
                 mode92=config.get("exit92")
                 if mode92 and x["s"]=="S7":
                     if mode92=="vol":
@@ -435,6 +446,19 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                             and (not config.get("add_relative") or 100*(bar[3]/bar[6]-1)>bar[11]>=0)):
                         if config.get("scale_profit"):x["small_add"]=bar[3]<1.01*x["price"]
                         order[k]=("买","S7","趋势加仓",0)
+                        record("信号",k,avg=avg)
+                        continue
+                retry=config.get("retry93")
+                if retry and x["s"]=="S7" and not x["added"]:
+                    if x["age"]==1 and retry=="next":
+                        x["high93"]=max(r[1] for r in market[k][:i+1])
+                    elapsed=i-x["entry_bar"]+1
+                    ready=(x["age"]==1 and ((retry=="30" and elapsed==6) or
+                           (retry=="pm" and i==24 and elapsed>3))) or (
+                           retry=="next" and x["age"]==2 and bar[3]>x.get("high93",float("inf")))
+                    if ready and not why and allow_buy and i<46 and bar[3]>max(avg,x["price"]) and not x.get("attempt93"):
+                        x["attempt93"]=True
+                        order[k]=("买","S7","二次确认加仓",0)
                         record("信号",k,avg=avg)
                         continue
                 mode=config.get("hold")

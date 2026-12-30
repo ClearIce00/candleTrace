@@ -138,11 +138,16 @@ catalog=read('catalog')
 life=read('life')
 x=life['timing']
 study=x['priority']
-assert len(study['tests'])==828 and len(study['comparison'])==115
+assert len(study['tests'])==900 and len(study['comparison'])==115
 audit=study['audit']
 assert len(audit['experiments'])==7 and len(audit['distribution'])==14
-assert not audit['extra'] or len(audit['extra'])==122
-assert len(audit['factors'])==11
+assert not audit['extra'] or len(audit['extra'])==134
+assert len(audit['factors'])==11 and len(audit['ma'])==12
+assert len(audit['paired93'])==12 and len(audit['cohort'])==len(life['accounts']['加仓研究/S78-EntryPSize33'])
+assert all(g is not None for i,g,*_ in audit['cohort'] if life['records'][i][5]=='S7')
+assert audit['groups93'][1][1]==37 and audit['groups93'][3][1]==13
+assert not audit['daily93'] or [r[0] for r in audit['daily93']]==list(range(2018,2027))
+assert not audit['minute93'] or len(audit['minute93'])==8
 assert len(audit['winners'])==37
 assert [v[0] for v in audit['winners']]==[i for i in life['accounts']['加仓研究/S78-EntryPSize33'] if life['records'][i][9]>=10]
 for i,extra,a,b,c,pull,missing in audit['winners']:
@@ -160,7 +165,7 @@ for name,data in study['stats'].items():
     assert p['top']==sorted(ids,key=lambda i:life['records'][i][8],reverse=True)[:50]
     assert p['net']==round(sum(life['records'][i][8] for i in ids),2)
 rows=x['rows']
-assert len(rows)==208 and len(x['tests'])==618
+assert len(rows)==220 and len(x['tests'])==654
 for group in x['seats']['groups'].values():
     a=group['rows']
     assert group['signals']>=len(a)==len({(r[0],r[1]) for r in a})
@@ -179,7 +184,12 @@ for k,r in rows.items():
         if side!='买':continue
         if '分钟确认' in why:
             assert times[c]==(d,TIMES.index(t)-n)
+        elif why=='二次确认加仓':
+            first,idx=times[c]
+            if k.endswith('Retry93'):assert d==first and TIMES.index(t)==idx+6
+            elif k.endswith('PM93'):assert d==first and TIMES.index(t)==25
+            else:assert k.endswith('Break93') and d>first
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('208个账户、618个滚动验证与全部加仓节点通过')
+print('220个账户、654个滚动验证与全部加仓节点通过')

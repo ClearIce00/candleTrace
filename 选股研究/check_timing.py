@@ -120,6 +120,15 @@ assert list(small)==list('甲乙丙')
 state=start(item,SIZE_LIVE)
 args=(state,item,dict(d='乙',prior='甲',count=5,actions={}),{code:seq[:5]},SIZE_LIVE)
 assert advance(*args)==advance(*args) and len(advance(*args)['rows']['S78-EntryPSize33']['nodes'])==2
+from timing import WIDE_LIVE
+from duo import rerank
+candidates=[('S7',1,'乙',''),('S8',1,'外',''),('S7',2,'甲','')]
+factors={'甲':(-1,2,-8),'乙':(-1,1,-4)}
+assert rerank('甲',candidates,factors,'01')==candidates
+assert [r[2] for r in rerank('甲',candidates,factors,'2')]==['甲','外','乙']
+assert rerank('甲',candidates,factors,'tie')==candidates
+assert WIDE_LIVE['S78-EntryPSizeWide'][1]['wide_line']==.66
+assert SIZE_LIVE['S78-EntryPSize33'][1].get('wide_line',.6)==.6
 if '--unit' in sys.argv:sys.exit()
 
 def read(key):
@@ -129,10 +138,16 @@ catalog=read('catalog')
 life=read('life')
 x=life['timing']
 study=x['priority']
-assert len(study['tests'])==762 and len(study['comparison'])==108
+assert len(study['tests'])==828 and len(study['comparison'])==115
 audit=study['audit']
 assert len(audit['experiments'])==7 and len(audit['distribution'])==14
-assert not audit['extra'] or len(audit['extra'])==111
+assert not audit['extra'] or len(audit['extra'])==122
+assert len(audit['factors'])==11
+assert len(audit['winners'])==37
+assert [v[0] for v in audit['winners']]==[i for i in life['accounts']['加仓研究/S78-EntryPSize33'] if life['records'][i][9]>=10]
+for i,extra,a,b,c,pull,missing in audit['winners']:
+    assert pull<=0 and missing>=0 and (not c or b and b<=c) and (not b or a and a<=b)
+    assert life['records'][i][7]>2 or extra==0
 for period,field,base,lo,p5,mid,p95,hi,n in audit['distribution']:
     assert lo<=p5<=mid<=p95<=hi and 0<=n<=100
 for k,n,g,a,h,b,c,l,w in study['comparison']:
@@ -145,7 +160,7 @@ for name,data in study['stats'].items():
     assert p['top']==sorted(ids,key=lambda i:life['records'][i][8],reverse=True)[:50]
     assert p['net']==round(sum(life['records'][i][8] for i in ids),2)
 rows=x['rows']
-assert len(rows)==197 and len(x['tests'])==585
+assert len(rows)==208 and len(x['tests'])==618
 for group in x['seats']['groups'].values():
     a=group['rows']
     assert group['signals']>=len(a)==len({(r[0],r[1]) for r in a})
@@ -167,4 +182,4 @@ for k,r in rows.items():
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('197个账户、585个滚动验证与全部加仓节点通过')
+print('208个账户、618个滚动验证与全部加仓节点通过')

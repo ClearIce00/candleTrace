@@ -95,7 +95,7 @@ def read_row(row, d):
     return x
 
 
-def select(history, breadth=None, audit=None):
+def select(history, breadth=None, audit=None, ranks=None):
     """只读取截至 D 的至多 25 个完整交易日，按策略分别排序。"""
     data = [rows for _, rows in history]
     today = {k: x.copy() for k, x in data[-1].items()}
@@ -227,6 +227,7 @@ def select(history, breadth=None, audit=None):
     result = [("S1原池", i, k, "仅按首板筛选") for i, k in enumerate(sorted(first_all), 1)]
     for s, items in pools.items():
         for rank, (order, code, msg) in enumerate(sorted(items), 1):
+            if ranks is not None and s=='S7':ranks[code]=order
             result.append((s, rank, code, msg))
             labels[code].append(s)
             family = "产业事件" if s in ("S7", "S8") else (

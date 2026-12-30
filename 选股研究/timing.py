@@ -106,7 +106,17 @@ AUDIT={
 }
 for seed in range(100):
     AUDIT[f'Rand{seed:02}']=('EntryDouble',dict(shuffle_seed=seed),f'按日期和信号柱随机重排竞争的首买，固定种子{seed}。')
+FACTOR={
+    'Stage92':('EntryPSize33',dict(exit92='stage'),'S7峰值浮盈达10/20/30%后分别保护成本、10%、20%。'),
+    'Vol92':('EntryPSize33',dict(exit92='vol'),'S7峰值浮盈达10%后按最近14根有效五分钟柱平均真实波幅的4倍移动保护，宽度限峰值的4%到9%。'),
+    'Lead92':('EntryPSize33',dict(exit92='lead'),'S7浮盈峰值达10%，行业上涨、个股领先行业至少3个百分点且高于均价和趋势线时延后止盈或期限退出。'),
+    'Smooth92':('EntryPSize33',dict(smooth92=True),'净值回撤达5%后按两日最低上涨占比50%至70%线性恢复，净值连升两日再恢复四分之一。'),
+}
+for label,fields,title in [('Proof','0','仅证据多'),('Near','1','仅贴近20日线'),('Money','2','仅20日均额大'),
+                           ('NoProof','12','去证据'),('NoNear','02','去均线距离'),('NoMoney','01','去成交额'),('Tie','tie','仅完整同分随机')]:
+    FACTOR[label+'92']=('EntryDouble',dict(rank_fields=fields),'S7排序'+title+'，保留S8顺序。')
 PRIORITY.update(AUDIT)
+PRIORITY.update(FACTOR)
 for name,(parent,delta,desc) in PRIORITY.items():
     cfg=dict(PLANS['S78'][parent],**delta)
     cfg.pop('audit_seats',None)
@@ -115,6 +125,9 @@ for name,(parent,delta,desc) in PRIORITY.items():
 
 
 SIZE_LIVE={'S78-EntryPSize33':('S78',dict(PLANS['S78']['EntryPSize33']))}
+
+
+WIDE_LIVE={'S78-EntryPSizeWide':('S78',dict(PLANS['S78']['EntryPSizeWide']))}
 
 
 def note(k):

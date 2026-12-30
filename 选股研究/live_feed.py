@@ -271,6 +271,12 @@ def loop():
             traceback.print_exc()
             msg+=' · 恢复观察待重试 '+str(exc)[:90]
         try:
+            from core_live import sync_wide
+            sync_wide()
+        except Exception as exc:
+            traceback.print_exc()
+            msg+=' · 广度66待重试 '+str(exc)[:90]
+        try:
             from core_live import sync_size
             sync_size()
         except Exception as exc:

@@ -260,6 +260,53 @@ def seat_audit(misses,dates,ix,divs,bars,daily,paths,books):
     return dict(groups=out,cases=cases)
 
 
+def winner_audit(accounts,records,books,dates,ix,divs,bars,daily):
+    # 只在回放结束后提取。门槛按首买价和持有期复权价格计算，卖出柱只取实际卖价。
+    name='加仓研究/S78-EntryPSize33'
+    result=[]
+    for idx,legs in zip(accounts[name],books[name],strict=True):
+        r=records[idx]
+        if r[9]<10:continue
+        k,start,t,end,u=r[:5]
+        buys=legs[:-1]
+        assert all(f[4]=='买' and f[1]==start for f in buys)
+        entry=buys[0][7]
+        added=sum(f[6] for f in buys[1:])
+        weight=added/sum(f[6] for f in buys)
+        proceeds=r[8]+sum(f[6]*f[7]+f[8] for f in buys)
+        add_net=round(weight*proceeds-sum(f[6]*f[7]+f[8] for f in buys[1:]),2)
+        hits=[None]*3
+        shares,div=1,0
+        peak=entry
+        pull=0
+        missing=0
+        for dayno,d in enumerate(dates[ix[start]:ix[end]+1],1):
+            if d!=start:
+                cash,ratio=divs[d].get(k,(0,1))
+                div+=cash*shares
+                shares*=ratio
+            if d in (start,end):
+                seq=bars[d+k]
+                part=seq[TIMES.index(t):] if d==start else seq[:TIMES.index(u)]
+                valid=[v for v in part if v]
+                if d==end:valid.append([legs[-1][7]]*4)
+                high=max(v[1] for v in valid)
+                close=valid[-1][3]
+            else:
+                row=daily.get((d,k))
+                if not row:
+                    missing+=1
+                    continue
+                high,close=row[1],row[3]
+            for j,line in enumerate((5,10,20)):
+                if hits[j] is None and pct(high*shares+div,entry)>=line:hits[j]=dayno
+            value=close*shares+div
+            peak=max(peak,value)
+            pull=min(pull,pct(value,peak))
+        result.append([idx,add_net,*hits,pull,missing])
+    return result
+
+
 def build(end=END):
     misses=defaultdict(list)
     dates,divs,books,trials,paths,nodes=dataset(end,misses)
@@ -282,6 +329,7 @@ def build(end=END):
         if 'S78-EntryPFlow' in extra['timing']['rows']:
             from priority_report import build as priority
             extra['timing']['priority']=priority(paths,accounts,records,extra['timing']['rows'])
+            extra['timing']['priority']['audit']['winners']=winner_audit(accounts,records,books,dates,ix,divs,bars,daily)
         if misses:
             extra['timing']['seats']=seat_audit(misses,dates,ix,divs,bars,daily,paths,books)
     catalog.build(bars,end)

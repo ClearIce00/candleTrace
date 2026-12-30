@@ -18,7 +18,21 @@ def read(tag,folder=OUT):
         return json.load(f)
 
 
+def rerank(day,pool,ranks,fields):
+    # 原始键为负证据数、绝对乖离、负成交额。只改S7内部，保留S8位置。
+    from random import Random
+    items=[r for r in pool if r[0]=='S7']
+    if fields=='tie':
+        Random('92/'+str(day)).shuffle(items)
+        items.sort(key=lambda r:ranks[r[2]])
+    else:
+        items.sort(key=lambda r:(tuple(ranks[r[2]][int(i)] for i in fields),r[2]))
+    it=iter(items)
+    return [next(it) if r[0]=='S7' else r for r in pool]
+
+
 def part(a,b,prior,data=None,*,plans=None,folder=OUT):
+    ranks={} if plans and any('rank_fields' in opt for opt in plans.get('S78',{}).values()) else None
 
     if b>=EXTRA_DAY:
         from live_feed import Tape
@@ -36,7 +50,7 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
     else:
         if data is None:
             from reproduce import inputs
-            data=inputs((a,b),True)
+            data=inputs((a,b),True,ranks=ranks)
         market,_,daily,cash,factors,_,_=data
         days=[(d,[x for x in p if x[0] in ('S7','S8')] if market_ok('regime',factors[d][0],state) else [],state)
               for d,p,state in daily]
@@ -45,14 +59,17 @@ def part(a,b,prior,data=None,*,plans=None,folder=OUT):
     old=read(prior,folder) if prior else {}
     result={}
     for s in ('S7','S8','S78'):
-        seq=[(d,[x for x in p if x[0]==s or s=='S78'],state) for d,p,state in days]
+        original=[(d,[x for x in p if x[0]==s or s=='S78'],state) for d,p,state in days]
         for label,options in (PLANS if plans is None else plans.get(s,{})).items():
+            seq=original.copy()
             key=s+'-'+label
             ledger={}
             cfg=dict(options,three_only=True,audit=True,ledger=ledger,cooldown=5 if s=='S8' else 0)
             if options.get('audit_seats'):cfg['misses']=[]
             if options.get('breadth_cap'):
                 cfg['breadth_cap']=breadth
+            if options.get('rank_fields') and b<EXTRA_DAY:
+                seq=[(d,rerank(d,p,ranks[d],options['rank_fields']),state) for d,p,state in days]
             if prior:
                 cfg['resume']=old[key]['ledger']
                 if seq[0][0]!=old[key]['next'][0]:raise ValueError('跨期断档')

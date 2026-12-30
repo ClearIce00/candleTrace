@@ -188,6 +188,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 pos["qty"]=round(pos["qty"]*ratio)
                 for field in ("price","peak","ref","anchor","mark"):
                     pos[field]=(pos[field]-dividend)/ratio
+                if 'stop92' in pos:pos['stop92']=(pos['stop92']-dividend)/ratio
+                if 'tr92' in pos:pos['tr92']=[v/ratio for v in pos['tr92']]
                 if 'ranges' in pos:
                     pos['ranges']=[x/ratio for x in pos['ranges']]
                     if 'prev_close' in pos and config.get('hold')=='quarter':pos['prev_close']=(pos['prev_close']-dividend)/ratio
@@ -274,7 +276,11 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         mode=config.get("restore")
                         if mode in ("Both","Either") and last<=highwater*(1-config.get("restore_dd",.05)):
                             score=int(updays>=2)+int(min(config["breadth_cap"].get(yesterday) or [0])>=config.get("wide_line",.60))
-                            cap*=.5 if not score else .8 if mode=="Both" and score==1 else 1
+                            if config.get("smooth92"):
+                                width=min(config["breadth_cap"].get(yesterday) or [0])
+                                cap*=.5+.25*(updays>=2)+.25*max(0,min(1,(width-.5)/.2))
+                            else:
+                                cap*=.5 if not score else .8 if mode=="Both" and score==1 else 1
                         elif mode=="Steps":
                             cap*=.4 if last<=highwater*.92 else .6 if last<=highwater*.95 else .8 if last<=highwater*.97 else 1
                         elif mode=="Rebound" and last<=highwater*.95:
@@ -361,6 +367,23 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                 x=held[k]
                 avg=amt[k]/vol[k]
                 why=reason(x,bar,avg,i,phase,rules)
+                mode92=config.get("exit92")
+                if mode92 and x["s"]=="S7":
+                    if mode92=="vol":
+                        prev=market[k][i-1][3] if i else bar[6]
+                        spans=x.get("tr92",[])[-13:]+[max(bar[1],prev)-min(bar[2],prev)]
+                        x["tr92"]=spans
+                    gain=x["peak"]/x["price"]-1
+                    if gain>=.10:
+                        if mode92=="stage" and not why and bar[3]<=x["price"]*(1.2 if gain>=.30 else 1.1 if gain>=.20 else 1):
+                            why="阶梯利润保护"
+                        if mode92=="vol" and len(spans)==14 and not why:
+                            width=max(.04*x["peak"],min(.09*x["peak"],4*sum(spans)/14))
+                            x["stop92"]=max(x.get("stop92",0),x["peak"]-width)
+                            if bar[3]<=x["stop92"]:why="波动利润保护"
+                        if (mode92=="lead" and why in ("止盈","期限") and bar[11]>0
+                                and 100*(bar[3]/bar[6]-1)>=bar[11]+3 and bar[3]>max(avg,bar[10])):
+                            why=""
                 if config.get("weak15") and x["s"]=="S7" and x["age"]==1 and not why:
                     x["observed"]=x.get("observed",0)+1
                     if x["observed"]==3 and bar[3]<min(avg,x["price"]):why="买后承接走弱"

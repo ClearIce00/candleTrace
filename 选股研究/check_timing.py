@@ -104,6 +104,22 @@ for k,r in result['rows'].items():
     assert not initial['rows'][k]['ledger']
 assert result['rows']['S78-Add15']['ledger'] is not result['rows']['S78-EntryAdd15']['ledger']
 print('四个加仓时刻、两个独立账户和重复回放通过')
+from backtest import shuffle_competing
+from timing import SIZE_LIVE
+orders={k:('卖' if k=='卖' else '买',k) for k in '甲加乙卖丙'}
+def shuffled(seed):
+    data=orders.copy()
+    shuffle_competing(data,{'卖','加'},seed,'甲',3)
+    assert data==orders and list(data)[1::2]==['加','卖']
+    return tuple(data)
+assert len({shuffled(i) for i in range(100)})==6
+assert shuffled(1)==shuffled(1)
+small={k:orders[k] for k in '甲乙丙'}
+shuffle_competing(small,{},1,'甲',3)
+assert list(small)==list('甲乙丙')
+state=start(item,SIZE_LIVE)
+args=(state,item,dict(d='乙',prior='甲',count=5,actions={}),{code:seq[:5]},SIZE_LIVE)
+assert advance(*args)==advance(*args) and len(advance(*args)['rows']['S78-EntryPSize33']['nodes'])==2
 if '--unit' in sys.argv:sys.exit()
 
 def read(key):
@@ -113,7 +129,12 @@ catalog=read('catalog')
 life=read('life')
 x=life['timing']
 study=x['priority']
-assert len(study['tests'])==120 and len(study['comparison'])==8
+assert len(study['tests'])==762 and len(study['comparison'])==108
+audit=study['audit']
+assert len(audit['experiments'])==7 and len(audit['distribution'])==14
+assert not audit['extra'] or len(audit['extra'])==111
+for period,field,base,lo,p5,mid,p95,hi,n in audit['distribution']:
+    assert lo<=p5<=mid<=p95<=hi and 0<=n<=100
 for k,n,g,a,h,b,c,l,w in study['comparison']:
     diff=study['stats'][k]['profit']['net']-study['stats']['S78-EntryDouble']['profit']['net']
     assert abs(diff-(b-a+c))<.02
@@ -124,7 +145,7 @@ for name,data in study['stats'].items():
     assert p['top']==sorted(ids,key=lambda i:life['records'][i][8],reverse=True)[:50]
     assert p['net']==round(sum(life['records'][i][8] for i in ids),2)
 rows=x['rows']
-assert len(rows)==90 and len(x['tests'])==264
+assert len(rows)==197 and len(x['tests'])==585
 for group in x['seats']['groups'].values():
     a=group['rows']
     assert group['signals']>=len(a)==len({(r[0],r[1]) for r in a})
@@ -146,4 +167,4 @@ for k,r in rows.items():
         else:times[c]=d,TIMES.index(t)
 for key,field in [('Repair','repair'),('Fade','fade'),('CloseFade','fade')]:
     assert rows['S78-'+key][field]>0
-print('90个账户、264个滚动验证与全部加仓节点通过')
+print('197个账户、585个滚动验证与全部加仓节点通过')

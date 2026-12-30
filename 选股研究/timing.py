@@ -95,11 +95,26 @@ for field,prefix,values,label in [('restore_dd','DD',(4,6),'降仓回撤'),('wid
                                   ('allocation','Size',(27,33),'单股目标')]:
     for n in values:
         PRIORITY[prefix+str(n)]=('EntrySeatBoth30',{field:n if field=='allocation' else n/100},f'{label}改为{n}%。')
+AUDIT={
+    'SizeWide':('EntryPSize33',dict(wide_line=.66),'广度恢复线提高到66%，单股33%。'),
+    'WinLock':('EntryPSize33',dict(protect_win=True),'S7峰值浮盈达10%后回吐一半浮盈退出。'),
+    'WinRun':('EntryPSize33',dict(run_win=True),'S7峰值浮盈达10%且高于均价与趋势线时暂缓止盈和期限退出，保留原回撤保护。'),
+    'Support15':('EntryPSize33',dict(sustain=True),'加仓额外要求最近三柱收盘连续高于成本。'),
+    'Support30':('EntryPSize33',dict(sustain=True,add_bars=6),'延后至30分钟且最近三柱收盘连续高于成本。'),
+    'Wait30':('EntryPSize33',dict(add_bars=6),'延后至30分钟确认。'),
+    'Scale':('EntryPSize33',dict(scale_profit=True),'确认时浮盈不足1%只加剩余额度的一半。'),
+}
+for seed in range(100):
+    AUDIT[f'Rand{seed:02}']=('EntryDouble',dict(shuffle_seed=seed),f'按日期和信号柱随机重排竞争的首买，固定种子{seed}。')
+PRIORITY.update(AUDIT)
 for name,(parent,delta,desc) in PRIORITY.items():
     cfg=dict(PLANS['S78'][parent],**delta)
     cfg.pop('audit_seats',None)
     PLANS['S78']['EntryP'+name]=cfg
     FACTORS['P'+name]=(cfg,'以 '+parent+' 为对照，双柱退出。'+desc)
+
+
+SIZE_LIVE={'S78-EntryPSize33':('S78',dict(PLANS['S78']['EntryPSize33']))}
 
 
 def note(k):

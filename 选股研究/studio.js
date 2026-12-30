@@ -402,11 +402,13 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
   const cohorts=['S78-','S78-Entry']
   const link=k=>pick('加仓研究/'+k,k)
   const options=xs=>xs.map(x=>'<option>'+x+'</option>').join('')
-  host.innerHTML='<small>P0.9.0　/　同柱排序、利润来源与稳定性</small><h3>加仓时间、预算与退出</h3>'+
-    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出','持仓机会成本','同柱排序与交叉验证'])+'</select>'+
+  const audit=priority?.audit
+  const focus=new Set(['S78-EntryDouble','S78-EntrySeatBoth30','S78-EntryPBreadth66','S78-EntryPSize33',...(audit?.experiments||[])])
+  host.innerHTML='<small>P0.9.1　/　随机顺序、承接与利润保护</small><h3>加仓时间、预算与退出</h3>'+
+    '<div class="lifeTools"><select id="timingFamily">'+options(['早退路线','Entry 路线','两组全部','双柱仓位','恢复与失败退出','持仓机会成本','同柱排序与交叉验证',...(audit?['承接与利润保护','随机顺序100组']:[])])+'</select>'+
     '<select id="timingYear">'+options(['全期','2024起','2022','2023','2024','2025','2026'])+'</select></div>'+
     '<p>仓位恢复与同档 Reduce 对比，入场过滤和低开等待与 EntryDouble 对比。切换期间查看收益、回撤和资金利用率。点击账户进入规则与 K 线。差值为相对对照列的百分点，负回撤差表示回撤减小。</p>'+
-    '<div id="seatAudit"></div><div id="timingTable"></div><div id="profitStudy"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
+    '<div id="orderAudit"></div><div id="seatAudit"></div><div id="timingTable"></div><div id="profitStudy"></div><details><summary>买后承接与次日低开 · 按平仓年份</summary><p>买后第三柱按收盘价与首买价比较，跨午休按交易柱计。低开以次日开盘低于买入日收盘为准。仅看完整平仓交易，价格缺失不参与分组。事后分组不能直接用作信号。</p><div id="entryStudy"></div></details><details><summary>次日首柱退出 · 隔夜损失与卖后走势</summary>'+
     '<p>按平仓年统计。前两列涨跌相对首次买价，后两列涨跌相对实际卖价，均按交易等权平均。仅取价格齐全的次日首柱平仓，不能据此认定前日曾受阻。卖后涨幅未扣二次撮合成本，不能视作延迟退出收益。</p><div id="gapStudy"></div></details><h3>加仓时间敏感性 · 全期</h3>'+
     grid('确认时间 早退收益 回撤% 利用率% Entry收益 回撤% 利用率%',[10,15,20,30].map(n=>[n+' 分钟',...cohorts.flatMap(p=>{
       const m=rows[p+'Add'+n].metrics['全期']
@@ -448,8 +450,10 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
           i?'同柱换入':'弱股换出',a.length,a.filter(r=>r[8]>0).length,num(a.reduce((s,r)=>s+r[8],0)),a.length?pct(a.reduce((s,r)=>s+r[9],0)/a.length):'—']))
       panel.onclick=e=>{if(e.target.dataset.case!=null)openSeat(seats.cases[e.target.dataset.case])}
     }
-    $('profitStudy').hidden=group.selectedIndex!==6
-    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===6?!!priority?.stats[k]:group.selectedIndex===5?(k.startsWith('S78-EntrySeat')||['S78-EntryDouble','S78-EntryNextHold','S78-EntryNextRebound25','S78-EntryNextRebound30'].includes(k)):group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
+    $('profitStudy').hidden=group.selectedIndex<6
+    $('orderAudit').hidden=group.selectedIndex<7
+    const random=k=>k.startsWith('S78-EntryPRand')
+    const items=Object.entries(rows).filter(([k,r])=>group.selectedIndex===8?random(k):group.selectedIndex===7?focus.has(k):group.selectedIndex===6?!!priority?.stats[k]&&!random(k)&&!audit?.experiments.includes(k):group.selectedIndex===5?(k.startsWith('S78-EntrySeat')||['S78-EntryDouble','S78-EntryNextHold','S78-EntryNextRebound25','S78-EntryNextRebound30'].includes(k)):group.selectedIndex===4?(k.startsWith('S78-EntryNext')||['S78-EntryDouble','S78-EntryDoubleReduce25','S78-EntryDoubleReduce30'].includes(k)):group.selectedIndex===3?k.startsWith('S78-EntryDouble'):group.selectedIndex===2||r.base===cohorts[group.selectedIndex]+'Add15')
     const period=k=>accounts['加仓研究/'+k].map(i=>records[i]).filter(r=>
       year.value==='全期'||(year.value==='2024起'?r[3]>='2024':r[3].startsWith(year.value)))
     const loss=a=>a.length?pct(100*a.filter(r=>r[8]<0).length/a.length):'—'
@@ -471,7 +475,15 @@ function showTiming({rows,tests,seats,priority},pick,accounts,records,openSeat){
       return [link(k),r.base,pct(m.ret),num(m.dd),num(m.use),num(m.cost),num(m.ret-b.ret),num(m.dd-b.dd),num(m.use-b.use),m.count]
     }))
   }
-  if(priority)group.selectedIndex=6
+  if(audit){
+    group.selectedIndex=7
+    const {extra,day,distribution}=audit
+    $('orderAudit').innerHTML='<h3>首买顺序审计 · 100 个固定种子</h3><p>仅重排同柱竞争剩余席位的首买。原始顺序沿用前日候选池。S7 依次优先证据多、贴近20日线、20日均成交额大，S8 优先事件近、涨幅和额比大，同分按代码。收益更高或回撤更低计胜，以下分布按固定期间展示，不随上方筛选变化。</p>'+
+      grid('期间 指标 原版 最小 P05 中位 P95 最大 胜原版',distribution.map(([period,field,...v])=>[period,field==='ret'?'收益':'回撤',...v.slice(0,6).map(pct),v[6]+'/100']))+
+      (Object.keys(extra).length?'<details><summary>增量至 '+day+' · 逐户结转及当日成交</summary><p>下方主表与图表截至前一交易日。本表在相同账本上追加一日完整采样，单独展示。</p>'+
+        grid('账户 累计收益 回撤 利用率 成本元 当日成交',Object.entries(extra).map(([k,{metrics:m,fills}])=>[link(k),pct(m.ret),pct(m.dd),pct(m.use),num(m.cost),fills.map(f=>esc([f[2],f[3],f[4],f[6]+'股',f[7]+'元',f[9]].join(' '))).join('<br>')||'无']))+'</details>':'')
+  }
+  else if(priority)group.selectedIndex=6
   else if(seats)group.selectedIndex=5
   else if(rows['S78-EntryNextFirm'])group.selectedIndex=4
   else if(rows['S78-EntryDoubleCap20'])group.selectedIndex=3

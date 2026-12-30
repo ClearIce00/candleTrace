@@ -113,6 +113,20 @@ def audited_fill(o,h,l,u,b,buy,slip):
     return min(h,u,ceil(ticks)/100) if buy else max(l,b,floor(ticks)/100)
 
 
+def shuffle_competing(order, held, seed, day, index):
+    # 只交换竞争首买的槽位，保留卖出和加仓的相对位置。
+    from random import Random
+    fresh=[k for k,v in order.items() if v[0]=="买" and k not in held]
+    if len(fresh)<=max(1,3-len(held)):return
+    keys=list(order)
+    Random(f"{seed}/{day}/{index}").shuffle(fresh)
+    seq=iter(fresh)
+    pairs=[(next(seq) if order[k][0]=="买" and k not in held else k) for k in keys]
+    updated={k:order[k] for k in pairs}
+    order.clear()
+    order.update(updated)
+
+
 def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, actions=None, rules=RULE, slip=SLIP, config=None):
     cash = last = peak = highwater = CASH
     config=config or {}
@@ -286,6 +300,7 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         if config.get("ladder") and not held[k].get("steps"):
                             budget=min(budget,last*min(cap/100,risk/stop)*.25)
                         budget = min(budget,last*min(cap/100,risk/stop)-held[k]["qty"]*o)
+                        if config.get("scale_profit") and held[k].get("small_add"):budget*=.5
                         if config.get("half_add"):budget*=.5
                     elif s=="S7":
                         budget *= config.get("first_fraction",.25 if config.get("probe") else .5)
@@ -366,6 +381,11 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                             x['review']=True
                             why=''
                     if x['age']==2 and x.pop('review',False) and not why and bar[3]<min(avg,x['price'],bar[10]):why='次日承接失效'
+                if x["s"]=="S7" and x["peak"]>=1.10*x["price"]:
+                    if config.get("protect_win") and not why and bar[3]<=x["price"]+.5*(x["peak"]-x["price"]):
+                        why="高浮盈保留一半"
+                    if config.get("run_win") and why in ("止盈","期限") and bar[3]>max(avg,bar[10]):
+                        why=""
                 if not why and config.get("guard_profit"):
                     gain=x["peak"]/x["price"]-1
                     if gain>=.05 and bar[3]<=x["price"]*(1+(gain/2 if gain>=.10 else 0)):
@@ -387,8 +407,10 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                         and all(r[4]>0 for r in market[k][i-add_bars+1:i+1])):
                     x["positive15"]=bar[3]>x["price"]
                     if (config.get("add15") and allow_buy and i<46 and x["positive15"] and bar[3]>avg
+                            and (not config.get("sustain") or all(r[3]>x["price"] for r in market[k][i-2:i]))
                             and (not config.get("add_volume") or 2*bar[4]>market[k][i-1][4]+market[k][i-2][4])
                             and (not config.get("add_relative") or 100*(bar[3]/bar[6]-1)>bar[11]>=0)):
+                        if config.get("scale_profit"):x["small_add"]=bar[3]<1.01*x["price"]
                         order[k]=("买","S7","趋势加仓",0)
                         record("信号",k,avg=avg)
                         continue
@@ -562,6 +584,8 @@ def simulate(name, daily, minutes, fills, curve, trace=None, *, markets=None, ac
                                 and 100*(bar[3]/bar[6]-1)>bar[11]>=0):
                             order[k]=("买","S7","趋势修复重买",bar[2])
                             record("信号",k,avg=avg)
+                if "shuffle_seed" in config and len(order)>1:
+                    shuffle_competing(order,held,config["shuffle_seed"],d,i)
                 if config.get("tie"):
                     fresh=[c for c in order if order[c][0]=="买" and c not in held]
                     if len(fresh)>max(1,3-len(held)):

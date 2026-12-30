@@ -339,7 +339,7 @@ async function liveView(box){
         const state=await getLive('/core').catch(()=>null)
         if(!active())return
         if(state&&state.day!==initial?.day)return liveView(box)
-        $('corePanel').innerHTML=corePanel(state?.both,account,'双重恢复')+corePanel(state?.recovery,account,'恢复观察')+corePanel(state?.double,account,'双柱观察')+corePanel(state?.core,account)+corePanel(state?.timing,account,'加仓观察')
+        $('corePanel').innerHTML=corePanel(state?.size33,account,'仓位33')+corePanel(state?.both,account,'双重恢复')+corePanel(state?.recovery,account,'恢复观察')+corePanel(state?.double,account,'双柱观察')+corePanel(state?.core,account)+corePanel(state?.timing,account,'加仓观察')
         $('corePanel').onclick=async e=>{
           const {timingKey,timingIndex}=e.target.dataset
           if(!timingKey)return

@@ -71,6 +71,36 @@ def attribution(ids,records):
                 sources=[[k,len(v),sum(r[8]>0 for r in v),net(v)] for k,v in sorted(groups.items())])
 
 
+def audit_order(rows,paths):
+    from timing import AUDIT,PLANS,DEST
+    from core_run import END
+    from duo import part,read
+    from duo_report import summarize
+    from market_sync import path,load
+    keys=['S78-EntryP'+k for k in AUDIT]
+    seeds=[k for k in keys if 'PRand' in k]
+    base='S78-EntryDouble'
+    distribution=[]
+    for period in rows[base]['metrics']:
+        for field in ('ret','dd'):
+            original=rows[base]['metrics'][period][field]
+            values=sorted(rows[k]['metrics'][period][field] for k in seeds)
+            better=sum((v>original if field=='ret' else v<original) for v in values)
+            distribution.append([period,field,original,values[0],values[4],median(values),values[94],values[-1],better])
+    # 单独结转新增收盘日，避免改变已有归档的截止日和对照口径。
+    day='2026-12-30'
+    extra={}
+    if paths['加仓研究/'+base][0][-1][1]==END and path('模拟','行情'+day).exists() and path('模拟','选股'+END).exists():
+        meta=load('模拟','行情'+day)
+        if meta['count']==48 and meta['prior']==END:
+            targets=[base,'S78-EntryPSize33','S78-EntryPBreadth66','S78-EntrySeatBoth30',*keys]
+            part(day,day,END,plans={'S78':{k[4:]:PLANS['S78'][k[4:]] for k in targets}},folder=DEST)
+            for k,r in read(day,DEST).items():
+                c,f=paths['加仓研究/'+k]
+                extra[k]=dict(metrics=summarize(c+r['curve'],f+r['fills'],CASH),fills=r['fills'])
+    return dict(distribution=distribution,experiments=[k for k in keys if k not in seeds],extra=extra,day=day)
+
+
 def build(paths,accounts,records,rows):
     from timing import PRIORITY
     keys=['S78-EntryP'+k for k in PRIORITY]
@@ -100,4 +130,4 @@ def build(paths,accounts,records,rows):
                            len(new),round(sum(alt[i][8] for i in new),2),
                            round(sum(alt[i][8]-base[i][8] for i in common),2),
                            sum(base[i][9]>=10 for i in gone),sum(alt[i][9]>=10 for i in new)])
-    return dict(stats=stats,tests=tests,comparison=comparison)
+    return dict(stats=stats,tests=tests,comparison=comparison,audit=audit_order(rows,paths))
